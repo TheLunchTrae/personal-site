@@ -24,8 +24,7 @@ and repeat some of its numbers:
   in `scene.json` are its two framings.
 - Sign colors and names match `NEON` in `noir-street.ts`, and the home and
   story signs' colors match `GUM_COLORS` in `gumball-scene.ts`. Only Home and
-  the story can be chosen, so the About, Projects, and Resume signs are
-  scenery.
+  the story can be chosen, so the About and Projects signs are scenery.
 - Lamp, manhole, and worm positions in `noir-street.ts` come from the `META`
   line that `build.py` prints, with Blender's (x, y, z) as three.js's
   (x, z, -y).

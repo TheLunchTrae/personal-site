@@ -60,7 +60,6 @@ SIGNS = [
     ("about", "About", "Pacifico", "#3fd8c8", 1, 10.5, 4.6, 0.9, False),
     ("projects", "Projects", "Pacifico", "#ff4f9a", 1, 21.0, 6.4, 1.1, False),
     ("home", "HOME", "Teko", "#efe2c8", -1, 8.2, 6.0, 0.95, True),
-    ("resume", "RESUME", "Teko", "#f0a35c", -1, 20.0, 5.6, 1.2, False),
     ("story", "OPEN", "Teko", "#e04a3f", 1, 6.4, 2.6, 0.55, False),
 ]
 

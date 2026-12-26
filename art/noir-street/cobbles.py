@@ -22,7 +22,6 @@ PIXELS = 4096
 # much and ends along the edges of its stones, so no straight seam shows.
 OVERLAP = 0.45
 HOLE = (CORNER[0] + OVERLAP, CORNER[1] + OVERLAP, CORNER[0] + SIDE - OVERLAP, CORNER[1] + SIDE - OVERLAP)
-SIGN_PUDDLE = (-1.5, -2.45)
 COURSE = 0.118
 JOINT = 0.011
 
@@ -134,8 +133,6 @@ def sculpt():
     lie = np.interp(wetness, [-0.12, -0.03, 0.03, 0.1, 0.16], [0.017, 0.012, 0.005, -0.003, -0.012]).astype(np.float32)
     lie = np.where(lie > 0, lie * (0.3 + 0.7 * inner), lie)
     lie += S.image_noise(n, 9, 2, 20) * 0.011 * inner
-    # Deep water where the menu's camera sees the RESUME sign mirrored, so it reads.
-    lie -= 0.024 * np.exp(-(((x + CORNER[0] - SIGN_PUDDLE[0]) / 0.62) ** 2) - ((y + CORNER[1] - SIGN_PUDDLE[1]) / 0.42) ** 2)
     sunk = s.each(21) < 0.035
     settle = s.each(22, -0.005, 0.004) - 0.01 * sunk
 

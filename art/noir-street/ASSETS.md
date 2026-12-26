@@ -10,7 +10,7 @@ outside models, textures, or HDRIs.
 | Lighting, baked textures, skyline and reflection panoramas                                                 | Rendered and baked from our scene with Cycles                   | Ours                                  |
 | Stills                                                                                                     | Frames of the live web scene, captured by `mise run screenshot` | Ours                                  |
 | Neon lettering "About", "Projects"                                                                         | Pacifico (Vernon Adams), converted to tube outlines             | SIL OFL 1.1, `fonts/Pacifico-OFL.txt` |
-| Neon lettering "HOME", "RESUME", "OPEN"                                                                    | Teko SemiBold (Indian Type Foundry), converted to tube outlines | SIL OFL 1.1, `fonts/Teko-OFL.txt`     |
+| Neon lettering "HOME", "OPEN"                                                                              | Teko SemiBold (Indian Type Foundry), converted to tube outlines | SIL OFL 1.1, `fonts/Teko-OFL.txt`     |
 | Rain, ripples, haze, mist, steam                                                                           | three.js shaders written for this site                          | Ours                                  |
 
 The fonts came from the `@fontsource/pacifico` and `@fontsource/teko` npm

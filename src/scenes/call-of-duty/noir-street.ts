@@ -73,7 +73,6 @@ const CRANK_HUB = new THREE.Vector3(0, 1.24, 0.44);
 const NEON: Record<string, string> = {
   home: '#efe2c8',
   about: '#3fd8c8',
-  resume: '#f0a35c',
   projects: '#ff4f9a',
   story: '#e04a3f',
 };
