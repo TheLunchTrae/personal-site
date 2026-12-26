@@ -17,6 +17,7 @@ and developer docs for people and agents in `docs/`.
 - [docs/deployment.md](docs/deployment.md): the workflows and the domain.
 - [docs/3d.md](docs/3d.md): how to build a 3D scene: screenshots, the Blender
   pipeline, and baked light.
+- [docs/scenes.md](docs/scenes.md): the 3D scenes and where each part lives.
 
 The site has no design system. Ask Trae before you choose a visual direction,
 and show mock-ups before you build one.

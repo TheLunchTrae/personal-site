@@ -10,7 +10,7 @@ outside models, textures, or HDRIs. Reference images were used only for
 layout and lighting. The neon lettering uses Pacifico and Teko, both under
 the SIL Open Font License (`fonts/`).
 
-No page mounts the street yet; `mise run screenshot noir-street` draws it.
+No page mounts the street yet; see [docs/scenes.md](../../docs/scenes.md).
 [docs/3d.md](../../docs/3d.md) explains the pipeline that bakes it and the
 commands to run.
 
@@ -49,7 +49,10 @@ The corner is modeled to be seen from close by, each part in its own file:
 
 ## Graphics presets
 
-The scene draws at Low, Medium, or High, which the page that mounts it chooses.
+The scene draws at Low, Medium, or High. `quality.ts` guesses one from what the
+browser reports: Low for software renderers, small touch screens, and devices
+with 4 GB of memory or less; High for GPUs it can name as strong with 8 GB or
+more; Medium otherwise.
 The presets differ in atlas size (1024, 2048, 4096), the ground's reflections
 (the probe on Low, a mirror at half size on Medium and full size on High),
 skyline width, rain and ripple counts, pixel ratio, and multisampling.
