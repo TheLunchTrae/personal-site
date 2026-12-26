@@ -125,6 +125,7 @@ def make_materials():
         "gold": M.worn("SignGold", "#b98a3c", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.12, tarnish="#33240f", tarnish_amount=0.7, coat_metal=0.6, rust=0.0, size=1.5, rays=4),
         "letter": coat("SignCream", "#d8c9a2", "#6a5636", chips=0.1),
         "iron": M.worn("StreetIron", "#26221f", "#5d5148", coat_rough=0.42, metal_rough=0.5, chips=0.34, tarnish="#0f0c0b", tarnish_amount=0.7, rust=1.0, size=2.2, rays=4),
+        "timber": coat("TankTimber", "#5a4630", "#1f1710", coat_rough=0.6, chips=0.05),
         "zinc": M.worn("Zinc", "#6f706c", "#8b8a84", coat_rough=0.4, metal_rough=0.42, chips=0.2, tarnish="#2a2826", tarnish_amount=0.85, rust=0.6, size=3.0, foot=0.8, rays=4),
         "tile": M.tile(),
         "canvas_red": M.canvas("CanvasRed", "#6d1d17", "#b9a27c"),
@@ -134,7 +135,7 @@ def make_materials():
 
 
 # ----------------------------------------------------------------------- walls
-SHARES = {"front": 1.5, "gold": 1.4, "letter": 1.4, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "iron": 0.55}
+SHARES = {"front": 1.5, "gold": 1.4, "letter": 1.4, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "timber": 0.6, "iron": 0.55}
 
 
 class Wall:
@@ -1102,8 +1103,65 @@ def clear(at):
     return not (abs(x) < WALL_X + 1 and 27.4 < y < 32.6 and 6.0 < z < 12.4)
 
 
-def put_up(name, at, front, mats, bake, text_mesh, sharp=1.0, near=True):
-    """Builds one building's front. Returns the lights its shops throw into the street."""
+def chimney(w, x, y, wide, deep, tall):
+    """A brick stack that stands on the roof, with a stone cap and its pots."""
+    bm = w.part("masonry")
+    layer = bm.loops.layers.uv["Wall"]
+    x0, x1, y0, y1, z0, z1 = x - wide / 2, x + wide / 2, y - deep / 2, y + deep / 2, w.tall - 0.3, w.tall + tall
+    around = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    run = 0.0
+    for (ax, ay), (bx, by) in zip(around, around[1:] + around[:1]):
+        face = quad(bm, ((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1)))
+        far = run + math.hypot(bx - ax, by - ay)
+        for corner, along in zip(face.loops, (run, far, far, run)):
+            corner[layer].uv = (along, corner.vert.co.z)
+        run = far
+    shapes.block(w.part("stone"), (x, y, z1 + 0.06), (wide + 0.16, deep + 0.16, 0.14), 0.02, segments=1)
+    pots = max(1, round(wide / 0.42))
+    for k in range(pots):
+        at = Matrix.Translation((x0 + (k + 0.5) * wide / pots, y, z1 + 0.12))
+        high = w.rnd.uniform(0.34, 0.6)
+        shapes.lathe(w.part("zinc"), [(0.13, 0.0), (0.12, 0.05), (0.095, high - 0.08), (0.12, high - 0.05), (0.12, high), (0.085, high), (0.08, 0.05)], at, 12)
+
+
+def water_tank(w, x, y, legs):
+    """A timber tank on iron legs, hooped, under a cone of sheet metal."""
+    iron, foot, radius, tall = w.part("iron"), w.tall - 0.2, 1.15, 2.3
+    top = w.tall + legs
+    corners = [(x + sx * 0.78, y + sy * 0.78) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+        bar(iron, (ax, ay, foot), (ax, ay, top), 0.13, 0.13, 0.01)
+        shapes.tube(iron, [(ax, ay, w.tall + 0.25), (bx, by, top - 0.15)], 0.018, 5)
+        shapes.tube(iron, [(bx, by, w.tall + 0.25), (ax, ay, top - 0.15)], 0.018, 5)
+        shapes.tube(iron, [(ax, ay, top - 0.06), (bx, by, top - 0.06)], 0.06, 6)
+    staves = 26
+    for k in range(staves):
+        turn = Matrix.Translation((x, y, top)) @ Matrix.Rotation(math.tau * k / staves, 4, "Z")
+        wide = math.tau * radius / staves - 0.012
+        shapes.block(w.part("timber"), (0, -radius, tall / 2), (wide, 0.06, tall + w.rnd.uniform(-0.03, 0.03)), 0.01, turn, segments=1)
+    shapes.lathe(w.part("timber"), [(0.0, 0.05), (radius - 0.02, 0.05), (radius - 0.02, tall - 0.05)], Matrix.Translation((x, y, top)), 26)
+    for z in (0.12, 0.38, 0.7, 1.1, 1.6, 2.15):
+        shapes.lathe(iron, [(radius + 0.02, z - 0.02), (radius + 0.05, z - 0.02), (radius + 0.05, z + 0.02), (radius + 0.02, z + 0.02)], Matrix.Translation((x, y, top)), 26)
+    shapes.lathe(w.part("zinc"), [(radius + 0.16, tall - 0.04), (radius + 0.18, tall), (0.12, tall + 0.85), (0.1, tall + 0.98), (0.0, tall + 1.0)], Matrix.Translation((x, y, top)), 26)
+    shapes.tube(iron, [(x, y, top + 0.05), (x, y, foot)], 0.07, 8)
+
+
+def roofline(w):
+    """What stands on a roof seen from across the water: a coping, chimneys, and at
+    times a water tank or a vent. All of it stands back from the edge."""
+    rnd = w.rnd
+    sweep(w.part("stone"), [(0, 0.12), (0.06, 0.1), (0.07, 0.08), (0.07, 0.02), (0.05, 0.0), (0, 0.0)], (0, 0, w.tall - 0.05), (w.wide, 0, w.tall - 0.05))
+    tank = w.wide > 7 and rnd.random() < 0.4
+    if tank:
+        water_tank(w, w.wide * rnd.uniform(0.35, 0.65), 2.6, rnd.uniform(1.5, 2.6))
+    chimney(w, rnd.choice((0.8, w.wide - 0.8)), 0.9, rnd.choice((0.86, 1.3)), 0.5, rnd.uniform(0.9, 1.9))
+    if not tank:
+        x = w.wide * rnd.uniform(0.3, 0.7)
+        shapes.lathe(w.part("zinc"), [(0.13, -0.3), (0.13, 0.7), (0.17, 0.72), (0.17, 0.78), (0.1, 0.8), (0.1, 0.9), (0.34, 0.92), (0.33, 0.96), (0.05, 1.12), (0.0, 1.13)], Matrix.Translation((x, 1.3, w.tall)), 14)
+
+
+def put_up(name, at, front, mats, bake, text_mesh, sharp=1.0, near=True, roof=False):
+    """Builds one building's front, and its `roof` where that shows. Returns the lights its shops throw into the street."""
     w = Wall(name, at, front.wide, front.tall, mats, bake, front.seed, plaster=front.plaster, sharp=sharp)
     for a, b, shop in front.shops:
         shopfront(w, a, b, shop, text_mesh)
@@ -1120,6 +1178,8 @@ def put_up(name, at, front, mats, bake, text_mesh, sharp=1.0, near=True):
                 window(w, x, z, wide, tall, top=front.top, panes=front.panes if near else (1, 1), material=front.sash, near=near)
     ledge(w, GROUND_FLOOR)
     ledge(w, front.tall - 0.95, "cornice" if near else "course")
+    if roof:
+        roofline(w)
     if front.corners:
         quoins(w, front.tall - 0.95)
     if front.pipe is not None:
@@ -1223,6 +1283,11 @@ def far_bank(y, mats, text_mesh):
     while x < 58:
         windows = rnd.choice((3, 4, 5))
         front = Front(0, windows * rnd.uniform(2.1, 2.5), rnd.choice((1, 2, 2, 3, 3, 4)), rnd.random(), windows=windows, top=rnd.choice(("flat", "arch", "flat")), size=rnd.choice(((1.08, 1.78), (1.3, 1.9))), plaster=float(rnd.random() < 0.25), sash=rnd.choice(("sash_dark", "sash_cream")))
-        put_up(f"Bank{k}", stand(x, y, 0), front, mats, "Bank", text_mesh, near=False)
+        put_up(f"Bank{k}", stand(x, y, 0), front, mats, "Bank", text_mesh, near=False, roof=True)
+        # Its sides, which show where it stands above its neighbors.
+        for at in (stand(x, y + 6.0, -90), stand(x + front.wide, y, 90)):
+            w = Wall(f"BankSide{k}", at, 6.0, front.tall, mats, "Bank", front.seed, plaster=front.plaster, sharp=0.4)
+            w.skin(low=GROUND_FLOOR + FLOOR)
+            w.finish()
         x += front.wide
         k += 1

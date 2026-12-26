@@ -197,11 +197,11 @@ const FRAGMENT_HEAD = /* glsl */ `
   uniform sampler2D mirrorMap;
   uniform mat4 mirrorMatrix;
   uniform float mirrorSpan;
+  uniform float time;
   #ifdef CLOSE_UP
     uniform vec3 lampAt[CLOSE_UP];
     uniform vec3 lampColor[CLOSE_UP];
     uniform float lampSize[CLOSE_UP];
-    uniform float time;
     uniform sampler2D tintMap;
   #endif
   #ifdef GRAIN
@@ -214,6 +214,31 @@ const FRAGMENT_HEAD = /* glsl */ `
       vec3 across = abs(normal);
       vec2 on = across.y > max(across.x, across.z) ? vWorld.xz : vec2(across.x > across.z ? vWorld.z : vWorld.x, vWorld.y);
       return (texture2D(grainMap, on * 1.7).rgb + texture2D(grainMap, on.yx * 5.3 + 0.37).rgb) - 1.0;
+    }
+  #endif
+
+  #ifdef WAVES
+    // How wind tilts open water, and how much of that is too fine to see: waves
+    // that each run their own way and drag the next, shorter ones along.
+    vec3 waves(vec2 at) {
+      float pixel = length(fwidth(at));
+      vec2 tilt = vec2(0.0);
+      float unseen = 0.0;
+      vec2 along = vec2(0.47, 0.88);
+      float wide = 2.3;
+      // It comes in gusts, so some of the water lies calmer than the rest.
+      float gust = 0.012 + 0.008 * sin(at.x * 0.31 + time * 0.11 + 1.7 * sin(at.y * 0.23)) * sin(at.y * 0.47 - time * 0.07);
+      for (int i = 0; i < 10; i++) {
+        float turns = PI2 / wide;
+        float phase = dot(at, along) * turns + time * sqrt(9.8 * turns) * 0.5 + float(i) * 2.1;
+        float shown = smoothstep(0.6, 0.2, pixel / wide);
+        tilt += along * cos(phase) * shown * gust;
+        unseen += 1.0 - shown;
+        at += along * sin(phase) * wide * 0.07;
+        along = mat2(-0.66, 0.75, -0.75, -0.66) * along;
+        wide *= 0.68;
+      }
+      return vec3(tilt, unseen * 0.00003);
     }
   #endif
 
@@ -408,6 +433,12 @@ const FRAGMENT_BODY = /* glsl */ `
             float scatter = max(1.0 - evenness - 0.01, 0.0) / evenness;
             roughness = min(pow(pow(roughness, 4.0) + 2.0 * scatter, 0.25), 1.0);
           #endif
+          #ifdef WAVES
+            vec3 wave = waves(vWorld.xz);
+            normal = normalize(vec3(wave.x, 1.0, wave.y));
+            facing = clamp(-dot(normal, dir), 0.02, 1.0);
+            roughness = pow(pow(roughness, 4.0) + wave.z, 0.25);
+          #endif
           reflected = mirrorLight(reflect(dir, normal), roughness, facing);
         } else {
           reflected = probeLight(reflect(dir, normal), roughness);
@@ -565,7 +596,7 @@ export function windowGlass(probe: Probe, fog: Fog): THREE.ShaderMaterial {
  * the light as it was baked, live reflections, then haze. `ground` surfaces show
  * the mirror wherever they face up, rippled by their bumps if the atlas has
  * them; without a mirror they reflect the probe. `close` is for atlases baked
- * to be seen from close by.
+ * to be seen from close by, and `waves` is the clock that moves open water.
  */
 export function bakedSurface(
   baked: THREE.MeshStandardMaterial,
@@ -575,7 +606,15 @@ export function bakedSurface(
     probe,
     ground,
     close = null,
-  }: { sky: THREE.Texture; fog: Fog; probe: Probe; ground: GroundMirror | null; close?: CloseUp | null },
+    waves = null,
+  }: {
+    sky: THREE.Texture;
+    fog: Fog;
+    probe: Probe;
+    ground: GroundMirror | null;
+    close?: CloseUp | null;
+    waves?: THREE.IUniform<number> | null;
+  },
 ): THREE.MeshBasicMaterial {
   const material = new THREE.MeshBasicMaterial({ map: baked.map, side: THREE.DoubleSide, toneMapped: false });
   if (material.map !== null) {
@@ -589,6 +628,9 @@ export function bakedSurface(
     defines['GROUND_MIRROR'] = '';
     if (baked.normalMap !== null) {
       defines['GROUND_BUMPS'] = '';
+    }
+    if (waves !== null) {
+      defines['WAVES'] = '';
     }
   }
   if (close !== null) {
@@ -621,7 +663,7 @@ export function bakedSurface(
       lampAt: { value: close?.lamps.map((lamp) => lamp.at) },
       lampColor: { value: close?.lamps.map((lamp) => lamp.color) },
       lampSize: { value: close?.lamps.map((lamp) => lamp.size) },
-      time: close?.time ?? { value: 0 },
+      time: close?.time ?? waves ?? { value: 0 },
       tintMap: { value: tint },
       grainMap: { value: close?.grain ?? null },
     });

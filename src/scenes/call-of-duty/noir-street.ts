@@ -515,6 +515,7 @@ export class NoirStreet {
           close: CLOSE.has(name)
             ? { lamps: lampsOn(name), time: this.time, water: wet, grain: wet || FINEST.has(name) ? null : grain }
             : null,
+          waves: name === 'Baked_Canal' ? this.time : null,
         });
         const tint = material instanceof THREE.MeshPhysicalMaterial ? material.specularColorMap : null;
         this.images.push(...[material.roughnessMap, material.normalMap, tint].filter((map) => map !== null));

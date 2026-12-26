@@ -142,7 +142,7 @@ def _crest(add, mats):
     shapes.skin(bm, [[bend(Vector((-0.27 + 0.54 * i / n, y, z))) for z, y in section] for i in range(n + 1)])
     for side in (-1, 1):
         shapes.skin(bm, [[bend(Vector((side * (0.235 + 0.09 * i / 6), y + 0.02 + 0.012 * math.sin(i * 0.9), z * (1 - 0.04 * i / 6) - 0.022))) for z, y in section] for i in range(7)])
-    parts.append(add("MachineBanner", bm, mats["enamel"]))
+    parts.append(add("MachineBanner", bm, mats["banner"]))
     return parts, bend
 
 
@@ -182,7 +182,7 @@ def _foot_and_column(add, mats):
     shapes.lathe(bm, [(0.0, -0.03), (0.095, -0.03), (0.095, 0.004), (0.0915, 0.0095), (0.086, 0.0095), (0.083, 0.005), (0.08, 0.004), (0.0, 0.006)], Matrix.Translation((0, -0.222, 0.6)) @ shapes.FRONT, 64)
     parts.append(add("MachinePrice", bm, mats["badge"]))
     bm = bmesh.new()
-    shapes.lathe(bm, [(0.094, -0.03), (0.106, -0.03), (0.107, 0.004), (0.103, 0.011), (0.097, 0.012), (0.094, 0.006)], Matrix.Translation((0, -0.222, 0.6)) @ shapes.FRONT, 64)
+    shapes.lathe(bm, [(0.094, -0.03), (0.106, -0.03), (0.107, 0.004), (0.103, 0.011), (0.097, 0.012), (0.094, 0.006), (0.094, -0.03)], Matrix.Translation((0, -0.222, 0.6)) @ shapes.FRONT, 64)
     parts.append(add("MachinePriceRim", bm, mats["brass"]))
     return parts
 
@@ -374,12 +374,13 @@ def machine(text_mesh, eyes, glass):
     # Lettering: the price on its shield, and the word along the banner.
     price = text_mesh("5¢", "Teko", 0.17, extrude=0.004, bevel=0.0012)
     price.data.transform(Matrix.Translation((0, -0.2305, 0.594)) @ price.matrix_world.to_3x3().to_4x4())
-    word = text_mesh("GUM", "Teko", 0.092, extrude=0.004, bevel=0.0012)
+    word = text_mesh("GUM", "Teko", 0.1, extrude=0.004, bevel=0.0012)
     word.data.transform(word.matrix_world.to_3x3().to_4x4())
     for vert in word.data.vertices:
         spot = Vector(vert.co)
-        spot.x *= 1.9
+        spot.x *= 1.8
         spot.y -= 0.012
+        spot.z += 0.008
         vert.co = bend(spot)
     for letters, material in ((price, mats["price"]), (word, mats["brass"])):
         letters.rotation_euler = (0, 0, 0)
