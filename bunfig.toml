@@ -141,6 +141,8 @@ perf = "error"
 "max-lines-per-function" = "off"
 # Immutable updates are this profile's idiom.
 "oxc/no-map-spread" = "off"
+# Editors highlight a shader string by the glsl comment in front of it.
+"no-inline-comments" = ["error", { ignorePattern = "^\\s*glsl\\s*$" }]
 # A stylesheet import has no value to assign.
 "import/no-unassigned-import" = ["error", { allow = ["**/*.css"] }]
 # Style picks that keep agent output uniform and fix themselves.

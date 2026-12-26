@@ -31,9 +31,10 @@ const collectionMutationMethods = new Set([
   'splice',
   'unshift',
 ]);
-const testRegistrars = new Set(['describe', 'it', 'test']);
-// bun:test exports each registrar's skipping alias under an x prefix.
-const skippedTestRegistrars = new Set([...testRegistrars].map((registrar) => `x${registrar}`));
+const testRegistrars = new Set(['describe', 'it', 'suite', 'test']);
+// bun:test exports each registrar's skipping alias under an x prefix, and
+// node:test exports `skip` and `todo` themselves.
+const skippedTestRegistrars = new Set([...[...testRegistrars].map((registrar) => `x${registrar}`), 'skip', 'todo']);
 const disablingTestModifiers = new Set(['failing', 'failingIf', 'if', 'skip', 'skipIf', 'todo', 'todoIf']);
 const thisBinders = new Set([
   'AccessorProperty',
@@ -646,18 +647,35 @@ const noExcludedTests = {
   },
   create(context) {
     const { sourceCode } = context;
+    const reportModifier = (node, name) => {
+      if (name === 'only') {
+        context.report({ node, messageId: 'focused' });
+      } else if (disablingTestModifiers.has(name)) {
+        context.report({ node, messageId: 'disabled' });
+      }
+    };
 
     return {
       CallExpression(node) {
-        if (skippedTestRegistrars.has(testRunnerExport(node.callee, sourceCode))) {
+        const registrar = testRunnerExport(node.callee, sourceCode);
+        if (skippedTestRegistrars.has(registrar)) {
           context.report({ node, messageId: 'disabled' });
+        } else if (registrar === 'only') {
+          context.report({ node, messageId: 'focused' });
+        } else if (testRegistrars.has(registrar)) {
+          // node:test also takes the modifiers as options: `test(name, { skip: true }, run)`.
+          const options = node.arguments
+            .filter((argument) => argument.type === 'ObjectExpression')
+            .flatMap((argument) => argument.properties)
+            .filter((property) => property.type === 'Property');
+          for (const option of options) {
+            reportModifier(option, propertyKeyName(option, sourceCode));
+          }
         }
       },
       MemberExpression(node) {
-        const name = memberName(node, sourceCode);
-        const messageId = name === 'only' ? 'focused' : disablingTestModifiers.has(name) ? 'disabled' : undefined;
-        if (messageId !== undefined && testRegistrars.has(testRunnerExport(node.object, sourceCode))) {
-          context.report({ node, messageId });
+        if (testRegistrars.has(testRunnerExport(node.object, sourceCode))) {
+          reportModifier(node, memberName(node, sourceCode));
         }
       },
     };
