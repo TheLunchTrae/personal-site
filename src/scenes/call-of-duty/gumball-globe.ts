@@ -55,11 +55,15 @@ const GLASS_FRAGMENT = /* glsl */ `
     vec2 part = fract(at / cell) - 0.5;
     float pick = hash(id);
     vec2 spot = (vec2(hash(id + 5.2), hash(id + 9.7)) - 0.5) * 0.5;
-    float size = mix(0.12, 0.26, hash(id + 2.4));
+    // Many small beads and a few fat ones.
+    float size = mix(0.07, 0.27, pow(hash(id + 2.4), 2.2));
+    float lean = 0.7 + 0.35 * hash(id + 6.1);
     vec2 off = part - spot;
-    off.y *= 0.82;
+    off.y *= lean;
+    off += (vec2(noise(at / cell * 5.0), noise(at / cell * 5.0 + 8.0)) - 0.5) * size * 0.35;
     float d = length(off) / size;
-    return pick < share ? sqrt(max(1.0 - d * d, 0.0)) * size * cell : 0.0;
+    // A low cap that meets the glass at an angle, as water does, not a half ball.
+    return pick < share ? max(1.0 - d * d, 0.0) * size * cell * 0.5 : 0.0;
   }
 
   // Trails that drops have left as they ran, each with a drop at its end.
@@ -72,7 +76,7 @@ const GLASS_FRAGMENT = /* glsl */ `
     float head = fract(hash(vec2(id, 1.0)) + time * pace) * 1.3 - 0.1;
     float behind = head - at.y;
     float width = 0.0042;
-    float body = sqrt(max(1.0 - (across * across + behind * behind * 0.5) / 5e-5, 0.0)) * 0.006;
+    float body = max(1.0 - (across * across + behind * behind * 0.5) / 4e-5, 0.0) * 0.003;
     float tail = step(0.0, behind) * exp(-behind * 5.0) * max(1.0 - abs(across) / width, 0.0) * 0.0012;
     float broken = smoothstep(0.35, 0.6, noise(vec2(id * 7.7, at.y * 70.0)));
     return hash(vec2(id, 8.0)) < 0.45 ? max(body, tail * broken) : 0.0;
@@ -81,7 +85,7 @@ const GLASS_FRAGMENT = /* glsl */ `
   float rain(vec3 n) {
     vec2 at = vec2(atan(n.z, n.x) * 0.55 * max(sin(acos(clamp(n.y, -1.0, 1.0))), 0.35), acos(clamp(n.y, -1.0, 1.0)) * 0.55);
     float thick = smoothstep(-0.75, 0.6, n.y);
-    return max(max(beads(at, 0.03, 0.34 * thick), beads(at + 3.7, 0.0165, 0.4 * thick)), trails(at));
+    return max(max(beads(at, 0.034, 0.4 * thick), beads(at + 3.7, 0.0145, 0.5 * thick)), trails(at));
   }
 
   void main() {
@@ -115,10 +119,10 @@ const GLASS_FRAGMENT = /* glsl */ `
     float cover = share;
     if (inside < 0.5) {
       // A drop is a small lens: it shows what is behind it, upside down.
-      float wet = smoothstep(0.0, 0.0006, drop);
+      float wet = smoothstep(0.0, 0.0005, drop);
       vec3 through = look(normalize(refract(dir, leaned, 0.75) * vec3(-1.0, -1.0, -1.0) + dir * 0.6), 2.0);
-      light += through * wet * 0.2 * facing;
-      cover = max(cover, wet * 0.34);
+      light += through * wet * 0.3 * facing;
+      cover = max(cover, wet * 0.24);
       // Grime: a haze low on the glass and wiped smears across it, lit by the street.
       vec2 at = vec2(atan(vLocal.z, vLocal.x), vLocal.y);
       float smear = noise(at * vec2(5.0, 9.0)) * noise(at * vec2(31.0, 6.0) + 4.0);

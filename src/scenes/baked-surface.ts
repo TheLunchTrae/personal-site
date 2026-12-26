@@ -73,10 +73,10 @@ export class GroundMirror {
    * does, since wet ground gives back only a little of their light and rough
    * ground spreads that into a long streak.
    */
-  constructor(hidden: readonly THREE.Object3D[], lamps: Lamps) {
+  constructor(hidden: readonly THREE.Object3D[], lamps: Lamps, samples: number) {
     this.hidden = hidden;
     this.lamps = lamps;
-    this.reflector = new Reflector(new THREE.PlaneGeometry(1, 1), { multisample: 0 });
+    this.reflector = new Reflector(new THREE.PlaneGeometry(1, 1), { multisample: samples });
     // Reflector mirrors in its own z = 0 plane, so this lays it flat.
     this.reflector.rotation.x = -Math.PI / 2;
     this.reflector.updateMatrixWorld();
@@ -218,15 +218,25 @@ const FRAGMENT_HEAD = /* glsl */ `
     vec2 size = vec2(textureSize(mirrorMap, 0));
     // Rough ground draws a light out into a streak toward the viewer, so the
     // smear is as tall as on any surface but only as wide as the ground tilts.
-    float tall = min(smear(roughness) / mirrorSpan, 0.5);
-    float texels = tall * size.y;
+    float smeared = min(smear(roughness) / mirrorSpan, 0.5);
+    // Never finer than a few texels, or the edges of a sharp image show its steps.
+    float tall = max(smeared, 2.5 / size.y);
+    float texels = smeared * size.y;
     float level = log2(1.0 + texels * max(facing, 0.125));
+    // In a sharp image a lamp is so bright that any share of it fills a texel, so
+    // there each sample counts for less the brighter it is: Karis's average.
+    float even = smoothstep(2.0, 12.0, texels);
     vec3 light = vec3(0.0);
+    float total = 0.0;
     for (int i = 0; i < 8; i++) {
       float offset = (float(i) - 3.5) / 8.0 * tall;
-      light += textureLod(mirrorMap, at + vec2(0.0, offset), level).rgb;
+      float aside = (fract(float(i) * 0.618 + 0.3) - 0.5) * 2.5 / size.x * (1.0 - even);
+      vec3 found = textureLod(mirrorMap, at + vec2(aside, offset), level).rgb;
+      float weight = mix(1.0 / (1.0 + max(max(found.r, found.g), found.b)), 1.0, even);
+      light += found * weight;
+      total += weight;
     }
-    return light / 8.0;
+    return light / total;
   }
 
   // The share of light a surface reflects, by angle and roughness: Karis's fit

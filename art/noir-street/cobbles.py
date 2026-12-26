@@ -242,9 +242,10 @@ def sculpt():
     rough = np.where(is_stone, 0.16 + 0.24 * film + 0.12 * s.each(58) + 0.05 * grit, 0.5 + 0.1 * grit)
     rough = np.where(is_stone, rough + 0.12 * pits, rough)
     rough = np.where(is_tar, 0.34 + 0.16 * film + 0.1 * chippings, rough)
-    # Beside a puddle everything is soaked.
+    # Beside a puddle everything is soaked, but still rougher than water, which the
+    # site's shader tells from stone by its smoothness.
     near = S.smoothstep(0.009, 0.0, ground)
-    rough = rough * (1 - near) + near * np.minimum(rough, np.where(is_stone, 0.11, 0.3))
+    rough = rough * (1 - near) + near * np.minimum(rough, np.where(is_stone, 0.18, 0.3))
     tone = mix(tone, tone * 0.62, near)
 
     # Water: silty, so the ground under it fades with depth.

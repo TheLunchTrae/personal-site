@@ -91,6 +91,7 @@ interface TierSettings {
   backdrop: string;
   /** The ground mirror's size as a share of the stage's; 0 reflects the probe instead, for one pass fewer. */
   mirror: number;
+  mirrorSamples: number;
   rain: number;
   ripples: number;
   mist: number;
@@ -108,6 +109,7 @@ const TIERS: Record<Quality, TierSettings> = {
     file: 'low.glb',
     backdrop: 'backdrop-2k.webp',
     mirror: 0,
+    mirrorSamples: 0,
     rain: 700,
     ripples: 40,
     mist: 1,
@@ -118,7 +120,8 @@ const TIERS: Record<Quality, TierSettings> = {
   medium: {
     file: 'medium.glb',
     backdrop: 'backdrop-2k.webp',
-    mirror: 0.5,
+    mirror: 0.75,
+    mirrorSamples: 0,
     rain: 1500,
     ripples: 100,
     mist: 2,
@@ -129,7 +132,8 @@ const TIERS: Record<Quality, TierSettings> = {
   high: {
     file: 'high.glb',
     backdrop: 'backdrop-4k.webp',
-    mirror: 1,
+    mirror: 1.5,
+    mirrorSamples: 2,
     rain: 2800,
     ripples: 180,
     mist: 3,
@@ -458,7 +462,10 @@ export class NoirStreet {
         ground.push(node);
       }
     });
-    this.mirror = this.settings.mirror > 0 ? new GroundMirror([...ground, this.weather], this.lamps) : null;
+    this.mirror =
+      this.settings.mirror > 0
+        ? new GroundMirror([...ground, this.weather], this.lamps, this.settings.mirrorSamples)
+        : null;
     const glass = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#ffd49a').multiplyScalar(2.2),
       toneMapped: false,
