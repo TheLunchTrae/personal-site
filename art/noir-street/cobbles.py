@@ -22,8 +22,12 @@ PIXELS = 4096
 # much and ends along the edges of its stones, so no straight seam shows.
 OVERLAP = 0.45
 HOLE = (CORNER[0] + OVERLAP, CORNER[1] + OVERLAP, CORNER[0] + SIDE - OVERLAP, CORNER[1] + SIDE - OVERLAP)
-COURSE = 0.118
+# The least and greatest width of a course, and how far the courses turn from the street's line.
+COURSE = (0.092, 0.152)
+SLANT = -19
 JOINT = 0.011
+# The tar repair: its middle, and half its length and width.
+REPAIR = (-2.35, -1.75, 0.95, 0.34)
 
 
 @dataclass
@@ -42,40 +46,57 @@ class Setts:
 
 
 def lay(x, y):
-    """Courses of setts across the patch, none of them quite straight or square."""
+    """Courses of setts across the patch, laid by eye and shifted since: they run at a
+    slant to the street, bend, and pinch, and no two are the same width."""
     n = PIXELS
-    wander = S.image_noise(n, 3, 2, 1) * 0.045
+    slant = np.radians(SLANT)
+    cx, cy = x - SIDE / 2, y - SIDE / 2
+    bend = S.image_noise(n, 2, 2, 1) * 0.2 + S.image_noise(n, 9, 2, 6) * 0.03
+    drift = S.image_noise(n, 3, 2, 12) * 0.1
     # Hand-dressed edges wobble; a finer wobble breaks them up.
-    wx = S.image_noise(n, 150, 2, 2) * 0.0045 + S.image_noise(n, 620, 1, 3) * 0.0015
-    wy = S.image_noise(n, 150, 2, 4) * 0.0045 + S.image_noise(n, 620, 1, 5) * 0.0015
-    v = (y + wander + 1.0) / COURSE
-    course = np.floor(v).astype(np.int32)
-    rows = int(course.max()) + 2
+    wx = S.image_noise(n, 110, 2, 2) * 0.0075 + S.image_noise(n, 620, 1, 3) * 0.0015
+    wy = S.image_noise(n, 110, 2, 4) * 0.0075 + S.image_noise(n, 620, 1, 5) * 0.0015
     rng = np.random.default_rng(1942)
-    span = SIDE + 1.0
-    count = int(span / 0.1)
-    widths = rng.uniform(0.108, 0.185, (rows, count))
+    # The turned patch reaches this far from its middle, with room for the bends.
+    reach = SIDE * 0.75 + 0.5
+    u = cx * np.cos(slant) + cy * np.sin(slant) + drift + reach
+    v = cy * np.cos(slant) - cx * np.sin(slant) + bend + reach
+    tops = np.cumsum(rng.uniform(*COURSE, int(2 * reach / COURSE[0])))
+    course = np.searchsorted(tops, v.ravel()).reshape(v.shape)
+    deep = np.diff(tops, prepend=0)[course].astype(np.float32)
+    along = (v - tops[course] + deep / 2).astype(np.float32)
+    # Mostly oblongs, with squares and a few long ones to close up a course.
+    rows, count = len(tops), int(2 * reach / 0.1)
+    widths = np.where(rng.random((rows, count)) < 0.22, rng.uniform(0.085, 0.115, (rows, count)), rng.uniform(0.115, 0.235, (rows, count)))
     ends = np.cumsum(widths, axis=1) - rng.uniform(0, 0.2, (rows, 1))
     # One long line of stone ends, course after course, so one search finds every pixel's stone.
-    reach = float(ends.max()) + 1.0
-    line = (ends + np.arange(rows)[:, None] * reach).ravel()
-    number = np.searchsorted(line, (x.astype(np.float64) + 0.3 + course * reach).ravel()).reshape(x.shape)
-    number = np.maximum(number, 1)
+    length = float(ends.max()) + 1.0
+    line = (ends + np.arange(rows)[:, None] * length).ravel()
+    number = np.maximum(np.searchsorted(line, (u.astype(np.float64) + course * length).ravel()).reshape(x.shape), 1)
     half = ((line[number] - line[number - 1]) / 2).astype(np.float32)
-    middle = ((line[number] + line[number - 1]) / 2 - 0.3 - course * reach).astype(np.float32)
+    across = (u - ((line[number] + line[number - 1]) / 2 - course * length)).astype(np.float32)
     stones = Setts(x, x, x, number)
-    across = x - middle
-    along = (v - course - 0.5) * COURSE
     # Each stone sits a little turned, and is a little smaller than its place.
-    turn = stones.each(7, -0.045, 0.045)
-    a = across + along * turn + wx + stones.each(8, -0.002, 0.002)
-    b = along - across * turn + wy + stones.each(9, -0.003, 0.003)
-    gap = JOINT / 2 + stones.each(10, 0.0, 0.0045)
-    radius = stones.each(11, 0.014, 0.034)
+    turn = stones.each(7, -0.1, 0.1)
+    a = across + along * turn + wx + stones.each(8, -0.005, 0.005)
+    b = along - across * turn + wy + stones.each(9, -0.006, 0.006)
+    gap = JOINT / 2 + stones.each(10, 0.0, 1.0) ** 2 * 0.011
+    radius = stones.each(11, 0.012, 0.042)
     qx = np.abs(a) - (half - gap) + radius
-    qy = np.abs(b) - (COURSE / 2 - gap) + radius
+    qy = np.abs(b) - (deep / 2 - gap) + radius
     outside = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - radius
     return Setts(-outside, a, b, number)
+
+
+def repair(x, y):
+    """How far inside the old tar repair each pixel is, in meters: where the street was
+    dug up for a pipe, and filled by someone in a hurry."""
+    n = PIXELS
+    turn = np.radians(31)
+    dx, dy = x + CORNER[0] - REPAIR[0], y + CORNER[1] - REPAIR[1]
+    u, v = dx * np.cos(turn) + dy * np.sin(turn), dy * np.cos(turn) - dx * np.sin(turn)
+    inside = np.minimum(REPAIR[2] - np.abs(u), REPAIR[3] - np.abs(v))
+    return inside + S.image_noise(n, 7, 3, 76) * 0.2 + S.image_noise(n, 22, 4, 70) * 0.12 + S.image_noise(n, 160, 2, 71) * 0.012
 
 
 def puddle_field():
@@ -132,9 +153,11 @@ def sculpt():
     wetness = puddle_field() - M.PLAZA_PUDDLES[1]
     lie = np.interp(wetness, [-0.12, -0.03, 0.03, 0.1, 0.16], [0.017, 0.012, 0.005, -0.003, -0.012]).astype(np.float32)
     lie = np.where(lie > 0, lie * (0.3 + 0.7 * inner), lie)
-    lie += S.image_noise(n, 9, 2, 20) * 0.011 * inner
-    sunk = s.each(21) < 0.035
-    settle = s.each(22, -0.005, 0.004) - 0.01 * sunk
+    # The bed has settled into hollows, and single stones have sunk, risen, or gone.
+    lie += (S.image_noise(n, 9, 2, 20) * 0.013 + S.image_noise(n, 4, 2, 19) * 0.008) * inner
+    sunk = s.each(21) < 0.06
+    gone = (s.each(18) < 0.018) & (inner > 0.5)
+    settle = s.each(22, -0.009, 0.006) - 0.011 * sunk - 0.06 * gone
 
     # A sett: shoulders worn round, a crowned top, a tilt, and a dressed face.
     lumps = S.image_noise(n, 190, 3, 23)
@@ -143,8 +166,8 @@ def sculpt():
     height = 0.026
     top = height * (np.sqrt(1 - (1 - t) ** 2) - 1)
     top += 0.0035 * np.clip(s.edge / 0.06, 0, 1)
-    top += s.across * s.each(25, -0.05, 0.05) + s.along * s.each(26, -0.06, 0.06)
-    top += lumps * 0.0019 * s.each(27, 0.5, 1.6)
+    top += s.across * s.each(25, -0.1, 0.1) + s.along * s.each(26, -0.12, 0.12)
+    top += lumps * 0.0023 * s.each(27, 0.4, 1.9)
     # Bites out of the edges, flat-floored and sharp-lipped, as granite breaks.
     bites = S.image_noise(n, 95, 2, 28) + s.each(29, -0.35, 0.18)
     bite = S.smoothstep(0.32, 0.4, bites) * S.smoothstep(0.036, 0.012, s.edge)
@@ -170,8 +193,17 @@ def sculpt():
     silt_top = lie + silt
     is_stone = stone_top > silt_top
     ground = np.maximum(stone_top, silt_top)
+    # Tar laps over the stones' tops at its edge, sags in the middle, and has cracked.
+    tar = repair(x, y)
+    cells = np.abs(S.image_noise(n, 30, 3, 72))
+    split = S.smoothstep(0.03, 0.0, cells) * S.smoothstep(0.02, 0.1, tar)
+    chippings = S.image_noise(n, 760, 2, 73)
+    tar_top = lie + 0.0025 - 0.01 * S.smoothstep(0.0, 0.3, tar) + S.image_noise(n, 34, 3, 74) * 0.0035 + chippings * 0.0011 - split * 0.005
+    is_tar = (tar > 0) & (tar_top > ground - 0.008 * S.smoothstep(0.0, 0.06, tar) - 0.0005)
+    ground = np.where(is_tar, tar_top, ground)
+    is_stone &= ~is_tar
     depth = -ground
-    water = S.smoothstep(-0.0004, 0.0006, depth)
+    water = S.smoothstep(-0.0006, 0.0022, depth)
 
     # Color. Setts from a few quarries, dark with rain.
     pick = s.each(50)[..., None]
@@ -200,11 +232,16 @@ def sculpt():
     grime = S.smoothstep(-0.05, 0.55, S.image_noise(n, 9, 5, 56) + 0.25 * lumps)
     base = mix(base, color("#17110d"), grime * 0.5)
     tone = np.where(is_stone[..., None], base, soil)
+    pitch = color("#1d1a19") * (1 + 0.3 * S.image_noise(n, 50, 3, 75))[..., None]
+    pitch = mix(pitch, color("#5a534b"), S.smoothstep(0.1, 0.9, chippings) * 0.35)
+    pitch = mix(pitch, pitch * 0.25, split)
+    tone = np.where(is_tar[..., None], pitch, tone)
 
     # Gloss: a film of rain on the crowns, pooled in the hollows, thin on the edges.
     film = S.image_noise(n, 34, 4, 57) * 0.5 + 0.5
     rough = np.where(is_stone, 0.16 + 0.24 * film + 0.12 * s.each(58) + 0.05 * grit, 0.5 + 0.1 * grit)
     rough = np.where(is_stone, rough + 0.12 * pits, rough)
+    rough = np.where(is_tar, 0.34 + 0.16 * film + 0.1 * chippings, rough)
     # Beside a puddle everything is soaked.
     near = S.smoothstep(0.009, 0.0, ground)
     rough = rough * (1 - near) + near * np.minimum(rough, np.where(is_stone, 0.11, 0.3))
@@ -216,7 +253,8 @@ def sculpt():
     tone = mix(tone, under, water)
     rough = rough * (1 - water) + 0.012 * water
     gloss = 0.5 * (1 - water) + 0.5 * water
-    seen = np.maximum(ground, 0)
+    # Water climbs a little up whatever stands in it, so its edge is a curve and not a crease.
+    seen = 0.5 * (ground + np.sqrt(ground * ground + 0.0014**2))
     # Outside the hole the patch must stay above the flat street.
     seen = np.where(rim < OVERLAP + 0.02, np.maximum(seen, 0.0016), seen)
     return seen, tone, rough, gloss, s, rim
