@@ -1,0 +1,43 @@
+{
+  "name": "personal-site",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "audit": "bun audit --audit-level=low",
+    "build": "next build",
+    "dev": "next dev",
+    "directives:check": "bun run scripts/check-directives.mjs",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
+    "knip": "knip",
+    "lint": "bun run directives:check && bun lint",
+    "lint:fix": "bun run directives:check && bun lint --no-script --fix",
+    "standards": "bun run lint:fix && bun run format",
+    "test": "bun test --pass-with-no-tests --path-ignore-patterns '{.next,.scratch,artifacts,out}/**'",
+    "typecheck": "bun check",
+    "typegen": "next typegen"
+  },
+  "dependencies": {
+    "next": "~16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@tailwindcss/turbopack": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint-plugin-regexp": "^3.3.3",
+    "knip": "^6.57.0",
+    "meshoptimizer": "^1.3.0",
+    "playwright-core": "^1.66.1",
+    "sharp": "~0.35.6",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3"
+  }
+}

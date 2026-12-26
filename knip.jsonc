@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Knip's Next.js plugin supplies the app router entries and next.config.ts.
+  // The mise tasks run the scripts in scripts/ and art/pipeline/, and
+  // scripts/screenshot.mjs loads each scene's stage.ts by name.
+  "entry": ["scripts/*.mjs", "art/pipeline/*.mjs", "art/*/stage.ts"],
+  "project": ["src/**/*.{cts,mts,ts,tsx,css}", "scripts/**/*.mjs", "art/**/*.{mjs,ts}"],
+  // Knip reads only [test].preload from bunfig.toml, so it misses the
+  // regexp plugin package and the local rule plugin that [lint].plugins loads.
+  "ignoreDependencies": ["eslint-plugin-regexp"],
+  // The pipeline's stage.ts holds the types that each scene's `mount` follows.
+  "ignoreIssues": { "scripts/lint-rules.mjs": ["exports"], "art/*/stage.ts": ["exports", "types"] },
+  "includeEntryExports": true,
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    // Trae's own writing; see "Trae's Own Writing" in AGENTS.md. `*` also
+    // matches `/`, so the pattern covers subfolders.
+    "edit": { "content/*": "ask" },
+  },
+}

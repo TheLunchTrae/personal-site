@@ -1,0 +1,27 @@
+# The enforcement surface. The leading catch-all is deliberate: lint and type
+# suppressions can live anywhere, so every change needs the owner's review.
+# Lint and format config patterns are unanchored because bun lint and bun fmt
+# also read ESLint, Oxlint, Prettier, and Oxfmt configs, and a nested one can
+# shadow the wall for its subtree.
+* @TheLunchTrae
+.eslintignore @TheLunchTrae
+.eslintrc* @TheLunchTrae
+.oxfmtrc.* @TheLunchTrae
+.oxlintrc.* @TheLunchTrae
+.prettierignore @TheLunchTrae
+.prettierrc* @TheLunchTrae
+eslint.config.* @TheLunchTrae
+oxlint.config.* @TheLunchTrae
+prettier.config.* @TheLunchTrae
+/.claude/ @TheLunchTrae
+/.codex/ @TheLunchTrae
+/.config/mise/ @TheLunchTrae
+/.github/ @TheLunchTrae
+/AGENTS.md @TheLunchTrae
+/bunfig.toml @TheLunchTrae
+/knip.jsonc @TheLunchTrae
+/next.config.ts @TheLunchTrae
+/opencode.jsonc @TheLunchTrae
+/package.json @TheLunchTrae
+/scripts/ @TheLunchTrae
+/tsconfig.json @TheLunchTrae
