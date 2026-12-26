@@ -21,6 +21,8 @@ for obj in list(bpy.data.objects):
 
 for name in space.config["atlases"]:
     mesh = bpy.data.objects[f"Baked_{name}"].data
+    for layer in [layer.name for layer in mesh.uv_layers if layer.name != "Bake"]:
+        mesh.uv_layers.remove(mesh.uv_layers[layer])
     mesh.materials.clear()
     mesh.materials.append(bpy.data.materials.new(f"Baked_{name}"))
     mesh.polygons.foreach_set("material_index", [0] * len(mesh.polygons))
@@ -42,4 +44,5 @@ bpy.ops.export_scene.gltf(
     export_normals=True,
     export_materials="EXPORT",
     export_yup=True,
+    export_extras=True,
 )

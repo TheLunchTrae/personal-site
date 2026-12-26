@@ -5,8 +5,10 @@ blender-python develop.py <scene> [atlas...]
 - <atlas>.png: the light, denoised with OpenImageDenoise and given the scene's
   AgX look, so the web scene shows it as it is.
 - <atlas>_surface.png: roughness in red and green, and the square root of
-  reflectance in blue, so that a dark dielectric keeps its steps in 8 bits.
+  reflectance in blue, so that a dark dielectric keeps its steps in 8 bits. For
+  the atlases that scene.json lists under close, red is how open each spot is.
 - <atlas>_normal.png: bumps, for the atlases that scene.json lists under bumps.
+- <atlas>_tint.png: reflectance in color, for those listed under metals.
 """
 
 import sys
@@ -58,10 +60,16 @@ def save_data(pixels, path):
     img.save()
 
 
-def surface(roughness, reflectance):
+def surface(roughness, reflectance, openness=None):
     pixels = roughness.copy()
+    if openness is not None:
+        pixels[..., 0] = openness[..., 0]
     pixels[..., 2] = np.sqrt(np.clip(reflectance[..., 0], 0, 1))
     return pixels
+
+
+def srgb(rgb):
+    return np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.maximum(rgb, 1e-6) ** (1 / 2.4) - 0.055)
 
 
 def main():
@@ -84,9 +92,14 @@ def main():
     for name in sys.argv[2:] or space.config["atlases"]:
         result = denoised(scene, load(bakes / f"{name}.exr"), load(bakes / f"{name}_albedo.exr"), load(bakes / f"{name}_normal.exr", data=True))
         result.save_render(str(bakes / f"{name}.png"), scene=scene)
-        save_data(surface(channels(bakes / f"{name}_roughness.exr"), channels(bakes / f"{name}_reflectance.exr")), bakes / f"{name}_surface.png")
+        openness = channels(bakes / f"{name}_open.exr") if name in space.config["close"] else None
+        save_data(surface(channels(bakes / f"{name}_roughness.exr"), channels(bakes / f"{name}_reflectance.exr"), openness), bakes / f"{name}_surface.png")
         if name in space.config["bumps"]:
             save_data(channels(bakes / f"{name}_normal.exr"), bakes / f"{name}_normal.png")
+        if name in space.config["metals"]:
+            tint = channels(bakes / f"{name}_reflectance.exr")
+            tint[..., :3] = srgb(np.clip(tint[..., :3], 0, 1))
+            save_data(tint, bakes / f"{name}_tint.png")
         print("developed", name, flush=True)
 
 

@@ -1,0 +1,55 @@
+# Noir street
+
+The source of the gumball street in
+`public/scenes/noir-street/`: a plaza after the Junction, the first room of
+Shadows of Evil, from the first gumball machine by its pillar, out
+through the first door toward the canal, the elevated railway, and the giant
+worm hanging in a burning sky. Everything is made here from code: geometry,
+procedural materials, lighting, and the neon text. No game assets, and no
+outside models, textures, or HDRIs. Reference images were used only for
+layout and lighting. The neon lettering uses Pacifico and Teko, both under
+the SIL Open Font License (`fonts/`).
+
+No page mounts the street yet; `mise run screenshot noir-street` draws it.
+[docs/3d.md](../../docs/3d.md) explains the pipeline that bakes it and the
+commands to run.
+
+## What must match
+
+`src/scenes/call-of-duty/gumball-scene.ts` and `noir-street.ts` draw the scene
+and repeat some of its numbers:
+
+- The machine's dimensions match the constants in `gumball-scene.ts`, so the
+  plate, chute, tray, and gumballs line up. The `hero` and `hero-tall` cameras
+  in `scene.json` are its two framings.
+- Sign colors and names match `NEON` in `noir-street.ts`, and the home and
+  story signs' colors match `GUM_COLORS` in `gumball-scene.ts`. Only Home and
+  the story can be chosen, so the About, Projects, and Resume signs are
+  scenery.
+- Lamp, manhole, and worm positions in `noir-street.ts` come from the `META`
+  line that `build.py` prints, with Blender's (x, y, z) as three.js's
+  (x, z, -y).
+
+## What is real
+
+The street is modeled all the way around, so a camera can cross the plaza, turn
+back, pass under the railway, or stand on the quay. The buildings at the near
+end, the canal, the street on its far bank, and the worm are geometry. Only the
+towers past them are part of the backdrop. The buildings have no roofs or
+backs, so a camera path stays between them and below 9 m, the height of the
+lowest roofline.
+
+The neon tubes, the machine's globe and eyes, and the glass of the street lamps
+and the truck's headlamps are drawn live rather than baked, so they can glow and
+bloom. The corner around the machine reflects `environment.webp`, a panorama
+from its spot, and each page's neon brightens when it is chosen.
+
+The corner is modeled to be seen from close by, each part in its own file:
+`gumball_machine.py`, `pillar.py` with its `handbills.py`, and `cobbles.py`.
+
+## Graphics presets
+
+The scene draws at Low, Medium, or High, which the page that mounts it chooses.
+The presets differ in atlas size (1024, 2048, 4096), the ground's reflections
+(the probe on Low, a mirror at half size on Medium and full size on High),
+skyline width, rain and ripple counts, pixel ratio, and multisampling.

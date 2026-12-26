@@ -13,6 +13,9 @@ from a camera, so the result holds wherever the camera goes:
 - <atlas>_albedo.exr and <atlas>_normal.exr: guides for develop.py's denoiser.
   The normals are in tangent space, as glTF has them, for the web scene to use too.
 
+- <atlas>_open.exr: how open each spot is to its surroundings, for the atlases
+  that scene.json lists under close.
+
 The joined scene is saved as baked.blend before the first bake. Naming atlases
 bakes only those again, into the layout baked.blend already has.
 """
@@ -24,6 +27,8 @@ import time
 import bpy
 import workspace
 
+# How far off something can be, in meters, and still shut out a close surface's reflections.
+REACH = 0.25
 LIGHT = {"DIFFUSE", "TRANSMISSION", "EMIT", "DIRECT", "INDIRECT"}
 
 
@@ -48,13 +53,25 @@ def join_atlas(name):
 
 
 def unwrap(obj):
+    """Lays the mesh out in a layer named Bake. A mesh marked "unwrapped" brings its
+    own, and one marked "laid_out" brings islands that only need packing. Other
+    layers stay, for the materials that read them."""
     layers = obj.data.uv_layers
-    while layers:
-        layers.remove(layers[0])
-    layers.new(name="Bake")
+    if "Bake" not in layers:
+        layers.new(name="Bake")
+    layers.active = layers["Bake"]
+    layers["Bake"].active_render = True
+    if "unwrapped" in obj:
+        return
     select_only([obj])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
+    if "laid_out" in obj:
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.average_islands_scale()
+        bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.0012, shape_method="CONCAVE")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        return
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.002, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
     bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.003, shape_method="AABB")
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -107,6 +124,9 @@ def main():
         bake_pass(obj, out / f"{name}_normal.exr", "NORMAL", size, 4, normal_space="TANGENT")
         bake_pass(obj, out / f"{name}_roughness.exr", "ROUGHNESS", size, 4)
         bake_pass(obj, out / f"{name}_reflectance.exr", "GLOSSY", size, 4, pass_filter={"COLOR"})
+        if name in space.config["close"]:
+            scene.world.light_settings.distance = REACH
+            bake_pass(obj, out / f"{name}_open.exr", "AO", size, quality.light)
 
 
 main()

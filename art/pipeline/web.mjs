@@ -7,7 +7,7 @@ import { argv, stdout } from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 import { NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, KHRMaterialsSpecular } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
@@ -18,12 +18,16 @@ const PRESETS = [
   { name: 'low', size: 1024, quality: 72 },
 ];
 const BAKED = 'Baked_';
+/** The textures that shape reflections, by where glTF puts them. */
+const SHINE = /^(?:metallicRoughness|normal|specularColor)Texture$/u;
 
 const [scene = ''] = argv.slice(2);
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const from = `${root}/artifacts/art/${scene}`;
 const to = `${root}/public/scenes/${scene}`;
 const config = JSON.parse(await readFile(`${root}/art/${scene}/scene.json`, 'utf8'));
+/** The names of those textures for the atlases seen from close by. */
+const closeUp = `(?:${config.close.join('|')})_`;
 await mkdir(to, { recursive: true });
 
 function report(file, bytes) {
@@ -37,6 +41,7 @@ const io = new NodeIO()
 
 async function readTextured() {
   const doc = await io.read(`${from}/scene.glb`);
+  const specular = doc.createExtension(KHRMaterialsSpecular);
   for (const material of doc.getRoot().listMaterials()) {
     const name = material.getName();
     if (!name.startsWith(BAKED)) {
@@ -56,6 +61,12 @@ async function readTextured() {
       .setMetallicRoughnessTexture(await texture('_surface'));
     if (config.bumps.includes(atlas)) {
       material.setNormalTexture(await texture('_normal'));
+    }
+    if (config.metals.includes(atlas)) {
+      material.setExtension(
+        'KHR_materials_specular',
+        specular.createSpecular().setSpecularColorTexture(await texture('_tint')),
+      );
     }
   }
   return doc;
@@ -84,11 +95,13 @@ for (const { name, size, quality } of PRESETS) {
     dedup(),
     weld(),
     textureCompress({ ...compress, quality, slots: /^baseColorTexture$/u }),
-    // Only the light needs every pixel; half of them hold what shapes a reflection.
+    // Only the light needs every pixel, except from close by; half of them hold what shapes a reflection.
+    textureCompress({ ...compress, quality, pattern: new RegExp(`^${closeUp}`, 'u'), slots: SHINE }),
     textureCompress({
       ...compress,
       quality,
-      slots: /^(?:metallicRoughness|normal)Texture$/u,
+      pattern: new RegExp(`^(?!${closeUp})`, 'u'),
+      slots: SHINE,
       resize: [size / 2, size / 2],
     }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
