@@ -1,0 +1,326 @@
+[run]
+bun = true
+
+[install]
+# Delay newly resolved versions for three days; OpenSSF reports that most
+# malicious packages are classified by OSV.dev within that window. Locked
+# versions are not revalidated, and registry removal is not guaranteed.
+minimumReleaseAge = 259200
+
+[test]
+onlyFailures = true
+
+[fmt]
+printWidth = 120
+singleQuote = true
+
+[fmt.sortImports]
+newlinesBetween = false
+partitionByNewline = true
+
+[lint]
+ignorePatterns = ["/.next/", "/.scratch/", "/artifacts/", "/next-env.d.ts", "/out/"]
+plugins = ["eslint-plugin-regexp", "./scripts/lint-rules.mjs"]
+typeAware = true
+denyWarnings = true
+reportUnusedDisableDirectives = "error"
+
+# Every rule in Bun's correctness, suspicious, pedantic, and perf categories
+# runs as an error, and typeAware adds the recommended rules that need types.
+[lint.categories]
+correctness = "error"
+suspicious = "error"
+pedantic = "error"
+perf = "error"
+
+# Rules outside those categories, and options stricter than Bun's defaults.
+# Bun fills each option a rule leaves unset with its own default, so every
+# option where Bun's default is looser than ESLint's is set explicitly. The
+# caught-error pattern "^$" matches no name, which keeps Bun's "^_" default
+# from exempting one.
+[lint.rules]
+"curly" = "error"
+"no-constant-binary-expression" = ["error", { allowLiteralToggle = false }]
+"no-dupe-args" = "error"
+"no-empty" = "error"
+"no-empty-pattern" = ["error", { allowObjectPatternsAsParameters = false }]
+"no-fallthrough" = ["error", { commentPattern = "(?i:falls?\\s?through)" }]
+"no-irregular-whitespace" = [
+  "error",
+  { skipComments = false, skipJSXText = false, skipRegExps = false, skipStrings = true, skipTemplates = false },
+]
+"no-loss-of-precision" = ["error", { ignoreDecimals = false }]
+"no-octal" = "error"
+"no-regex-spaces" = "error"
+"no-unused-vars" = [
+  "error",
+  { argsIgnorePattern = "^_", caughtErrorsIgnorePattern = "^$", ignoreRestSiblings = false, varsIgnorePattern = "^_" },
+]
+"no-useless-assignment" = "error"
+"prefer-regex-literals" = "error"
+"prefer-rest-params" = "error"
+"prefer-spread" = "error"
+"regexp/confusing-quantifier" = "warn"
+"regexp/control-character-escape" = "error"
+"regexp/match-any" = "error"
+"regexp/negation" = "error"
+"regexp/no-contradiction-with-assertion" = "error"
+"regexp/no-control-character" = "error"
+"regexp/no-dupe-characters-character-class" = "error"
+"regexp/no-dupe-disjunctions" = "error"
+"regexp/no-empty-alternative" = "warn"
+"regexp/no-empty-capturing-group" = "error"
+"regexp/no-empty-character-class" = "error"
+"regexp/no-empty-group" = "error"
+"regexp/no-empty-lookarounds-assertion" = "error"
+"regexp/no-empty-string-literal" = "error"
+"regexp/no-escape-backspace" = "error"
+"regexp/no-extra-lookaround-assertions" = "error"
+"regexp/no-invalid-regexp" = "error"
+"regexp/no-invisible-character" = "error"
+"regexp/no-lazy-ends" = "warn"
+"regexp/no-legacy-features" = "error"
+"regexp/no-misleading-capturing-group" = "error"
+"regexp/no-misleading-unicode-character" = "error"
+"regexp/no-missing-g-flag" = "error"
+"regexp/no-non-standard-flag" = "error"
+"regexp/no-obscure-range" = "error"
+"regexp/no-octal" = "error"
+"regexp/no-optional-assertion" = "error"
+"regexp/no-potentially-useless-backreference" = "warn"
+"regexp/no-standalone-backslash" = "error"
+"regexp/no-super-linear-backtracking" = "error"
+"regexp/no-super-linear-move" = "error"
+"regexp/no-trivially-nested-assertion" = "error"
+"regexp/no-trivially-nested-quantifier" = "error"
+"regexp/no-unused-capturing-group" = "error"
+"regexp/no-useless-assertions" = "error"
+"regexp/no-useless-backreference" = "error"
+"regexp/no-useless-character-class" = "error"
+"regexp/no-useless-dollar-replacements" = "error"
+"regexp/no-useless-escape" = "error"
+"regexp/no-useless-flag" = "warn"
+"regexp/no-useless-lazy" = "error"
+"regexp/no-useless-non-capturing-group" = "error"
+"regexp/no-useless-quantifier" = "error"
+"regexp/no-useless-range" = "error"
+"regexp/no-useless-set-operand" = "error"
+"regexp/no-useless-string-literal" = "error"
+"regexp/no-useless-two-nums-quantifier" = "error"
+"regexp/no-zero-quantifier" = "error"
+"regexp/optimal-lookaround-quantifier" = "warn"
+"regexp/optimal-quantifier-concatenation" = "error"
+"regexp/prefer-character-class" = "error"
+"regexp/prefer-d" = "error"
+"regexp/prefer-escape-replacement-dollar-char" = "error"
+"regexp/prefer-plus-quantifier" = "error"
+"regexp/prefer-predefined-assertion" = "error"
+"regexp/prefer-question-quantifier" = "error"
+"regexp/prefer-range" = "error"
+"regexp/prefer-set-operation" = "error"
+"regexp/prefer-star-quantifier" = "error"
+"regexp/prefer-unicode-codepoint-escapes" = "error"
+"regexp/prefer-w" = "error"
+"regexp/simplify-set-operations" = "error"
+"regexp/sort-flags" = "error"
+"regexp/strict" = "error"
+"regexp/use-ignore-case" = "error"
+
+# Category rules that conflict with this profile's idioms.
+# React and three.js types are not deeply readonly.
+"@typescript-eslint/prefer-readonly-parameter-types" = "off"
+# exactOptionalPropertyTypes gives an explicit undefined meaning.
+"unicorn/no-useless-undefined" = "off"
+# noImplicitReturns already proves that an exhaustive switch returns.
+"@typescript-eslint/consistent-return" = "off"
+# Tests and tooling await in order on purpose.
+"no-await-in-loop" = "off"
+"promise/always-return" = "off"
+# Size limits are not correctness checks.
+"max-lines" = "off"
+"max-lines-per-function" = "off"
+# Immutable updates are this profile's idiom.
+"oxc/no-map-spread" = "off"
+# Editors highlight a shader string by the glsl comment in front of it.
+"no-inline-comments" = ["error", { ignorePattern = "^\\s*glsl\\s*$" }]
+# A stylesheet import has no value to assign.
+"import/no-unassigned-import" = ["error", { allow = ["**/*.css"] }]
+# Style picks that keep agent output uniform and fix themselves.
+"unicorn/numeric-separators-style" = "error"
+
+# Components use accessible markup, with eslint-plugin-jsx-a11y's recommended
+# options.
+[[lint.overrides]]
+files = ["src/**/*.tsx"]
+
+[lint.overrides.rules]
+"jsx-a11y/alt-text" = "error"
+"jsx-a11y/anchor-ambiguous-text" = "off"
+"jsx-a11y/anchor-has-content" = "error"
+"jsx-a11y/anchor-is-valid" = "error"
+"jsx-a11y/aria-activedescendant-has-tabindex" = "error"
+"jsx-a11y/aria-props" = "error"
+"jsx-a11y/aria-proptypes" = "error"
+"jsx-a11y/aria-role" = "error"
+"jsx-a11y/aria-unsupported-elements" = "error"
+"jsx-a11y/autocomplete-valid" = "error"
+"jsx-a11y/click-events-have-key-events" = "error"
+"jsx-a11y/control-has-associated-label" = "off"
+"jsx-a11y/heading-has-content" = "error"
+"jsx-a11y/html-has-lang" = "error"
+"jsx-a11y/iframe-has-title" = "error"
+"jsx-a11y/img-redundant-alt" = "error"
+"jsx-a11y/interactive-supports-focus" = "error"
+"jsx-a11y/label-has-associated-control" = "error"
+"jsx-a11y/media-has-caption" = "error"
+"jsx-a11y/mouse-events-have-key-events" = "error"
+"jsx-a11y/no-access-key" = "error"
+"jsx-a11y/no-autofocus" = "error"
+"jsx-a11y/no-distracting-elements" = "error"
+"jsx-a11y/no-interactive-element-to-noninteractive-role" = "error"
+"jsx-a11y/no-noninteractive-element-interactions" = [
+  "error",
+  { handlers = ["onClick", "onError", "onLoad", "onMouseDown", "onMouseUp", "onKeyPress", "onKeyDown", "onKeyUp"], alert = ["onKeyUp", "onKeyDown", "onKeyPress"], body = ["onError", "onLoad"], dialog = ["onKeyUp", "onKeyDown", "onKeyPress"], iframe = ["onError", "onLoad"], img = ["onError", "onLoad"] },
+]
+"jsx-a11y/no-noninteractive-element-to-interactive-role" = [
+  "error",
+  { ul = ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], ol = ["listbox", "menu", "menubar", "radiogroup", "tablist", "tree", "treegrid"], li = ["menuitem", "menuitemradio", "menuitemcheckbox", "option", "row", "tab", "treeitem"], table = ["grid"], td = ["gridcell"], fieldset = ["radiogroup", "presentation"] },
+]
+"jsx-a11y/no-noninteractive-tabindex" = "error"
+"jsx-a11y/no-redundant-roles" = "error"
+"jsx-a11y/no-static-element-interactions" = [
+  "error",
+  { allowExpressionValues = true, handlers = [
+    "onClick",
+    "onMouseDown",
+    "onMouseUp",
+    "onKeyPress",
+    "onKeyDown",
+    "onKeyUp",
+  ] },
+]
+"jsx-a11y/role-has-required-aria-props" = "error"
+"jsx-a11y/role-supports-aria-props" = "error"
+"jsx-a11y/scope" = "error"
+"jsx-a11y/tabindex-no-positive" = "error"
+
+# Imports, named exports, and complete test runs in every JavaScript-like file.
+# A focused or disabled test leaves the run green without its evidence, and
+# Bun runs a test file from any directory.
+[[lint.overrides]]
+files = ["**/*.{cjs,cts,js,jsx,mjs,mts,ts,tsx}"]
+
+[lint.overrides.rules]
+"no-duplicate-imports" = "error"
+"standards/no-default-export" = "error"
+"standards/no-excluded-tests" = "error"
+
+# Strict, type-aware TypeScript. State belongs to a component or an owning
+# object, not to module or global bindings. Explicit boolean checks distinguish
+# absent values from zero, false, and empty strings.
+[[lint.overrides]]
+files = ["src/**/*.{cts,mts,ts,tsx}", "art/**/*.{cts,mts,ts,tsx}", "next.config.ts"]
+
+[lint.overrides.rules]
+"no-redeclare" = "off"
+"no-unused-expressions" = ["error", { allowShortCircuit = false, allowTernary = false }]
+"@typescript-eslint/ban-ts-comment" = [
+  "error",
+  { ts-expect-error = { descriptionFormat = "^ -- .+$" }, ts-ignore = true, ts-nocheck = true, ts-check = true, minimumDescriptionLength = 10 },
+]
+"@typescript-eslint/no-confusing-void-expression" = ["error", { ignoreArrowShorthand = true }]
+"@typescript-eslint/no-dynamic-delete" = "error"
+"@typescript-eslint/no-empty-object-type" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-floating-promises" = ["error", { ignoreVoid = false }]
+"@typescript-eslint/no-invalid-void-type" = "error"
+"@typescript-eslint/no-misused-promises" = ["error", {
+  checksVoidReturn = { arguments = true, attributes = true, inheritedMethods = true, properties = true, returns = true, variables = true },
+}]
+"@typescript-eslint/no-namespace" = ["error", { allowDeclarations = false }]
+"@typescript-eslint/no-non-null-asserted-nullish-coalescing" = "error"
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/no-require-imports" = "error"
+"@typescript-eslint/no-unnecessary-condition" = "error"
+"@typescript-eslint/parameter-properties" = "error"
+"@typescript-eslint/prefer-literal-enum-member" = "error"
+"@typescript-eslint/prefer-reduce-type-parameter" = "error"
+"@typescript-eslint/prefer-return-this-type" = "error"
+"@typescript-eslint/restrict-plus-operands" = [
+  "error",
+  { allowAny = false, allowBoolean = false, allowNullish = false, allowNumberAndString = false, allowRegExp = false },
+]
+"@typescript-eslint/restrict-template-expressions" = [
+  "error",
+  { allowAny = false, allowBoolean = false, allowNullish = false, allowNumber = true, allowRegExp = false },
+]
+"@typescript-eslint/return-await" = ["error", "error-handling-correctness-only"]
+"@typescript-eslint/unified-signatures" = "error"
+"@typescript-eslint/use-unknown-in-catch-callback-variable" = "error"
+"no-empty-function" = "error"
+"@typescript-eslint/adjacent-overload-signatures" = "error"
+"@typescript-eslint/array-type" = "error"
+"@typescript-eslint/ban-tslint-comment" = "error"
+"@typescript-eslint/class-literal-property-style" = "error"
+"@typescript-eslint/consistent-generic-constructors" = "error"
+"@typescript-eslint/consistent-indexed-object-style" = "error"
+"@typescript-eslint/consistent-type-assertions" = [
+  "error",
+  { assertionStyle = "as", objectLiteralTypeAssertions = "never" },
+]
+"@typescript-eslint/consistent-type-definitions" = "error"
+"@typescript-eslint/dot-notation" = "error"
+"@typescript-eslint/no-inferrable-types" = "error"
+"@typescript-eslint/non-nullable-type-assertion-style" = "error"
+"@typescript-eslint/prefer-find" = "error"
+"@typescript-eslint/prefer-for-of" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/prefer-optional-chain" = "error"
+"@typescript-eslint/prefer-regexp-exec" = "error"
+"@typescript-eslint/prefer-string-starts-ends-with" = "error"
+"standards/no-global-mutation" = "error"
+"no-param-reassign" = ["error", { props = false }]
+"no-sequences" = "error"
+"no-useless-computed-key" = "error"
+"no-var" = "error"
+"object-shorthand" = "error"
+"prefer-const" = "error"
+"yoda" = "error"
+"no-use-before-define" = "error"
+"@typescript-eslint/consistent-type-exports" = ["error", { fixMixedExportsWithInlineTypeSpecifier = true }]
+"@typescript-eslint/consistent-type-imports" = ["error", { prefer = "type-imports", fixStyle = "inline-type-imports" }]
+"@typescript-eslint/no-import-type-side-effects" = "error"
+"@typescript-eslint/prefer-readonly" = "error"
+"@typescript-eslint/strict-boolean-expressions" = [
+  "error",
+  { allowString = false, allowNumber = false, allowNullableBoolean = false, allowNullableString = false, allowNullableNumber = false, allowNullableObject = false, allowAny = false },
+]
+"standards/no-module-mutable-binding" = "error"
+
+# Next.js loads its route files and its config through a default export.
+[[lint.overrides]]
+files = [
+  "next.config.ts",
+  "src/app/**/{default,error,global-error,layout,loading,not-found,page,route,template}.{ts,tsx}",
+  "src/app/**/{apple-icon,icon,manifest,opengraph-image,robots,sitemap,twitter-image}.{ts,tsx}",
+]
+
+[lint.overrides.rules]
+"standards/no-default-export" = "off"
+
+# JavaScript tooling stays ESM and imports the host APIs it uses. Bun
+# predefines browser, Node, and Bun globals in JavaScript, so the host roots
+# are turned off.
+[[lint.overrides]]
+files = ["**/*.{cjs,js,jsx,mjs}"]
+globals = { Buffer = "off", Bun = "off", console = "off", document = "off", navigator = "off", process = "off", window = "off" }
+
+[lint.overrides.rules]
+"standards/esm-only" = "error"
+
+# Application source must remain inside the strict TypeScript gate.
+[[lint.overrides]]
+files = ["src/**/*.{cjs,js,jsx,mjs}"]
+
+[lint.overrides.rules]
+"standards/typescript-source-only" = "error"

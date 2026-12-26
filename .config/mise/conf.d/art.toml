@@ -1,0 +1,40 @@
+# The Blender pipeline for the 3D scenes in art/; docs/3d.md explains it.
+# `blender-python` is a Python with Blender's bpy module, which
+# scripts/cloud-setup.sh installs.
+[tasks."art:build"]
+description = "Build a scene's .blend from its scripts"
+usage = 'arg "<scene>" help="A folder in art/"'
+env = { PYTHONPATH = "{{config_root}}/art/pipeline", PYTHONDONTWRITEBYTECODE = "1" }
+run = 'blender-python "art/${usage_scene?}/build.py"'
+
+[tasks."art:preview"]
+description = "Render cheap previews of a built scene from its cameras"
+usage = '''
+arg "<scene>" help="A folder in art/"
+arg "[camera]" var=#true help="Cameras from its scene.json; all of them by default"
+'''
+depends = [{ task = "art:build", args = ["{{usage.scene}}"] }]
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+run = 'blender-python art/pipeline/preview.py "${usage_scene?}" {{usage.camera | default(value=[]) | join(sep=" ")}}'
+
+[tasks."art:bake"]
+description = "Bake a scene's light and panoramas, and write the files the site serves"
+usage = '''
+arg "<scene>" help="A folder in art/"
+arg "<quality>" help="draft for a quick look, full to ship" { choices "draft" "full" }
+'''
+depends = [{ task = "art:build", args = ["{{usage.scene}}"] }]
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+run = [
+  'blender-python art/pipeline/bake.py "${usage_scene?}" "${usage_quality?}"',
+  'blender-python art/pipeline/develop.py "${usage_scene?}"',
+  'blender-python art/pipeline/panorama.py "${usage_scene?}" "${usage_quality?}"',
+  { task = "art:export", args = ["{{usage.scene}}"] },
+]
+
+[tasks."art:export"]
+description = "Write the files the site serves from a scene's last bake"
+usage = 'arg "<scene>" help="A folder in art/"'
+depends = ["ts:install"]
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+run = ['blender-python art/pipeline/export.py "${usage_scene?}"', 'bun art/pipeline/web.mjs "${usage_scene?}"']

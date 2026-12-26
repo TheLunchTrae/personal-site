@@ -1,0 +1,38 @@
+# The first mise release that reads lockfile format 5.
+min_version = "2026.11.15"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "macos-arm64", "windows-x64"]
+
+[tools]
+gitleaks = "8"
+
+[tasks.secrets]
+description = "Scan the working tree for secrets"
+run = "gitleaks dir . --redact --no-banner"
+
+[tasks.fmt]
+description = "Format the project"
+run = [{ task = "ts:fmt" }]
+
+[tasks."fmt:check"]
+description = "Check formatting"
+run = [{ task = "ts:fmt:check" }]
+
+[tasks.lint]
+description = "Lint and analyze"
+run = [{ task = "ts:lint" }]
+
+[tasks.test]
+description = "Run the tests"
+run = [{ task = "ts:test" }]
+
+[tasks.standards]
+description = "Run standards workflows and available autofixes"
+run = [{ task = "ts:standards" }]
+
+[tasks."standards:check"]
+description = "Run the standards CI gate"
+depends = ["secrets", "hygiene"]
+run = [{ task = "ts:standards:check" }]
