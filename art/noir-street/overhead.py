@@ -175,11 +175,11 @@ def pennants():
             tail = [end + Vector((-side * (0.06 + 0.02 * math.sin(k)), 0.01 * k, -0.07 * k)) for k in range(6)]
             I.pipe(yard("cord", 80), tail, 0.008, 5)
         for i in range(1, FLAGS):
-            _pennant(yard("abcabd"[i % 6], 80), line[2 * i], line[2 * i + 2], rnd, i)
-    return yard.finish("Pennant", mats, "Props", near=9.0)
+            _pennant(yard, "abcabd"[i % 6], line[2 * i], line[2 * i + 2], rnd, i)
+    return yard.finish("Pennant", mats, "Far", near=9.0)
 
 
-def _pennant(bm, p, q, rnd, seed):
+def _pennant(yard, cloth, p, q, rnd, seed):
     """One triangle of cloth. Its folds deepen toward the tip, which the rain has curled."""
     rows, columns = 6, 5
     along = q - p
@@ -206,6 +206,7 @@ def _pennant(bm, p, q, rnd, seed):
         r0, c0 = rnd.choice(((rows - 1, 2), (rows - 2, 3), (2, 4), (2, 0)))
         gone = {(r, c) for r in range(rows) for c in range(columns) if math.hypot((r - r0) * 0.8, c - c0) < rnd.uniform(1.1, 2.0)}
         points[1:, :, 2] += S.noise(points[1:].reshape(-1, 3).astype(np.float32), 0.05, 2, seed).reshape(rows, -1) * 0.02
+    bm = yard(cloth, 80, sheet=True)
     layer = I.layout(bm)
     normals = np.cross(np.gradient(points, axis=1), np.gradient(points, axis=0))
     normals /= np.maximum(np.linalg.norm(normals, axis=2, keepdims=True), 1e-9)
@@ -217,14 +218,14 @@ def _pennant(bm, p, q, rnd, seed):
                 if (r, c) in gone:
                     continue
                 ring = [(r, c), (r, c + 1), (r + 1, c + 1), (r + 1, c)]
-                made = bm.faces.new([verts[i][j] for i, j in (ring if face < 0 else ring[::-1])])
-                for loop, (i, j) in zip(made.loops, ring if face < 0 else ring[::-1]):
+                made = bm.faces.new([verts[i][j] for i, j in (ring if face > 0 else ring[::-1])])
+                for loop, (i, j) in zip(made.loops, ring if face > 0 else ring[::-1]):
                     t = i / rows
                     loop[layer].uv = ((0.5 + (j / columns - 0.5) * (1 - 0.95 * t)) * along.length + 2 * face, t * long)
         for vert in [v for line in verts for v in line if not v.link_faces]:
             bm.verts.remove(vert)
     # The hem, stitched around the cord.
-    I.pipe(bm, [p + along * 0.02 - I.UP * 0.004, p + along * 0.5 - I.UP * 0.007, p + along * 0.98 - I.UP * 0.004], 0.0165, 6)
+    I.pipe(yard(cloth, 80), [p + along * 0.02 - I.UP * 0.004, p + along * 0.5 - I.UP * 0.007, p + along * 0.98 - I.UP * 0.004], 0.0165, 6)
 
 
 def _cloth(name, dye):
@@ -276,7 +277,7 @@ def wires():
         for k, (start, finish) in enumerate(zip(*ends)):
             thick = (0.013, 0.009, 0.0075)[k]
             I.pipe(cable, I.sag(start, finish, drop * (1.0, 0.88, 1.12)[k] + rnd.uniform(-0.05, 0.05), 24), thick, 4)
-    return yard.finish("Wire", mats, "Props", near=9.0)
+    return yard.finish("Wire", mats, "Far", near=9.0)
 
 
 # ------------------------------------------------------------ the neon's boxes

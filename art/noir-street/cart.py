@@ -424,24 +424,25 @@ def _scale(prop, mats, fruit):
 
 
 def _lantern(prop, mats):
-    """A storm lantern on a hook at the left post, burning."""
+    """Storm lanterns on hooks at the front posts, burning."""
     tin, glass, flame = bmesh.new(), bmesh.new(), bmesh.new()
-    at = Matrix.Translation((-1.24, -0.66, 1.5))
-    shapes.lathe(tin, [(0.0, 0.0), (0.07, 0.0), (0.075, 0.006), (0.075, 0.04), (0.07, 0.052), (0.045, 0.06), (0.034, 0.066), (0.034, 0.08), (0.044, 0.084), (0.044, 0.09), (0.0, 0.092)], at, 24)
-    shapes.lathe(tin, [(0.03, 0.212), (0.044, 0.213), (0.046, 0.22), (0.036, 0.228), (0.034, 0.25), (0.05, 0.254), (0.05, 0.26), (0.03, 0.275), (0.018, 0.29), (0.0, 0.292)], at, 20)
-    for s in (-1, 1):
-        rod(tin, smooth_line([at @ Vector((s * 0.068, 0, 0.05)), at @ Vector((s * 0.08, 0, 0.09)), at @ Vector((s * 0.08, 0, 0.2)), at @ Vector((s * 0.06, 0, 0.245)), at @ Vector((s * 0.034, 0, 0.255))], 3), 0.0065, 6)
-    for k in range(4):
-        a = math.tau * k / 4 + math.pi / 4
-        rod(tin, smooth_line([at @ Vector((r * math.cos(a), r * math.sin(a), z)) for r, z in ((0.04, 0.09), (0.062, 0.12), (0.062, 0.165), (0.04, 0.214))], 2), 0.002, 4)
-    rod(tin, smooth_line([at @ Vector(p) for p in ((-0.078, 0, 0.19), (-0.07, 0, 0.28), (0, 0, 0.35), (0.07, 0, 0.28), (0.078, 0, 0.19))], 4), 0.0025, 5)
-    rod(tin, smooth_line([(-1.17, -0.53, 1.93), (-1.21, -0.6, 1.93), (-1.24, -0.66, 1.9), (-1.24, -0.665, 1.862), (-1.24, -0.65, 1.848)], 3), 0.005, 6)
+    for side in (-1, 1):
+        at = Matrix.Translation((side * 1.24, -0.66, 1.5))
+        shapes.lathe(tin, [(0.0, 0.0), (0.07, 0.0), (0.075, 0.006), (0.075, 0.04), (0.07, 0.052), (0.045, 0.06), (0.034, 0.066), (0.034, 0.08), (0.044, 0.084), (0.044, 0.09), (0.0, 0.092)], at, 24)
+        shapes.lathe(tin, [(0.03, 0.212), (0.044, 0.213), (0.046, 0.22), (0.036, 0.228), (0.034, 0.25), (0.05, 0.254), (0.05, 0.26), (0.03, 0.275), (0.018, 0.29), (0.0, 0.292)], at, 20)
+        for s in (-1, 1):
+            rod(tin, smooth_line([at @ Vector((s * 0.068, 0, 0.05)), at @ Vector((s * 0.08, 0, 0.09)), at @ Vector((s * 0.08, 0, 0.2)), at @ Vector((s * 0.06, 0, 0.245)), at @ Vector((s * 0.034, 0, 0.255))], 3), 0.0065, 6)
+        for k in range(4):
+            a = math.tau * k / 4 + math.pi / 4
+            rod(tin, smooth_line([at @ Vector((r * math.cos(a), r * math.sin(a), z)) for r, z in ((0.04, 0.09), (0.062, 0.12), (0.062, 0.165), (0.04, 0.214))], 2), 0.002, 4)
+        rod(tin, smooth_line([at @ Vector(p) for p in ((-0.078, 0, 0.19), (-0.07, 0, 0.28), (0, 0, 0.35), (0.07, 0, 0.28), (0.078, 0, 0.19))], 4), 0.0025, 5)
+        rod(tin, smooth_line([(side * x, y, z) for x, y, z in ((1.17, -0.53, 1.93), (1.21, -0.6, 1.93), (1.24, -0.66, 1.9), (1.24, -0.665, 1.862), (1.24, -0.65, 1.848))], 3), 0.005, 6)
+        shapes.lathe(glass, [(0.036, 0.09), (0.05, 0.11), (0.058, 0.14), (0.055, 0.17), (0.044, 0.195), (0.033, 0.213)], at, 20)
+        shapes.lathe(flame, [(0.0, 0.092), (0.012, 0.1), (0.015, 0.113), (0.011, 0.13), (0.005, 0.15), (0.0, 0.165)], at, 8)
+        # The flame is too small to light the fruit without noise, so a lamp inside it does.
+        prop.light("CartLantern", "POINT", at @ Vector((0, 0, 0.125)), 45, rgba("#ffb46a")[:3], shadow_soft_size=0.02)
     prop.add("Lantern", tin, mats["lantern_tin"], 45)
-    shapes.lathe(glass, [(0.036, 0.09), (0.05, 0.11), (0.058, 0.14), (0.055, 0.17), (0.044, 0.195), (0.033, 0.213)], at, 20)
-    shapes.lathe(flame, [(0.0, 0.092), (0.012, 0.1), (0.015, 0.113), (0.011, 0.13), (0.005, 0.15), (0.0, 0.165)], at, 8)
-    # The flame is too small to light the fruit without noise, so a lamp inside it does.
     prop.add("Flame", flame, mats["flame"], 80).visible_shadow = False
-    prop.light("CartLantern", "POINT", at @ Vector((0, 0, 0.125)), 14, rgba("#ffb46a")[:3], shadow_soft_size=0.02)
     return glass
 
 

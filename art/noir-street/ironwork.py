@@ -217,17 +217,20 @@ class Yard:
     def __init__(self):
         self.parts = {}
 
-    def __call__(self, material, smooth=50):
-        """The mesh that takes parts in a material, by the angle its shading rounds."""
-        return self.parts.setdefault((material, smooth), bmesh.new())
+    def __call__(self, material, smooth=50, sheet=False):
+        """The mesh that takes parts in a material, by the angle its shading rounds. The parts
+        of a `sheet` are open, so nothing but their own winding tells which way they face."""
+        return self.parts.setdefault((material, smooth, sheet), bmesh.new())
 
     def finish(self, name, mats, bake, eyes=EYES, near=9.0, share=1.0):
         """Makes the objects. Faces no eye sees go, since they would take texture from the rest,
         and each piece gets a share of the texture by how close an eye comes to it: 1 at
         `near` meters, times `share` for the whole structure."""
         meshes = list(self.parts.values())
-        for bm in meshes:
-            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        for (_, _, sheet), bm in self.parts.items():
+            if not sheet:
+                bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            bm.normal_update()
         for bm, seen in zip(meshes, _shares(meshes, eyes, near)):
             layer = bm.faces.layers.float.get("texels") or bm.faces.layers.float.new("texels")
             for face, part in zip(bm.faces, seen):
@@ -235,7 +238,7 @@ class Yard:
                 face[layer] = share * part * (face[layer] or 1)
             bmesh.ops.delete(bm, geom=[face for face, part in zip(bm.faces, seen) if part == 0], context="FACES")
         made = []
-        for (material, smooth), bm in self.parts.items():
+        for (material, smooth, _), bm in self.parts.items():
             if not bm.faces:
                 bm.free()
                 continue

@@ -108,7 +108,7 @@ def loop(bm, x0, x1, z0, z1, y, section):
 # ------------------------------------------------------------------ materials
 def make_materials():
     def coat(name, tone, dirt, **more):
-        return M.worn(name, tone, "#5b4f45", **{"coat_rough": 0.3, "metal_rough": 0.6, "chips": 0.3, "tarnish": dirt, "tarnish_amount": 0.75, "rust": 0.0, "size": 2.0, "foot": 0.6, "beads": 0.6, "rays": 4, **more})
+        return M.worn(name, tone, "#5b4f45", **{"coat_rough": 0.3, "metal_rough": 0.6, "chips": 0.17, "tarnish": dirt, "tarnish_amount": 0.75, "rust": 0.0, "size": 2.0, "foot": 0.6, "beads": 0.6, "rays": 4, **more})
 
     return {
         "masonry": M.masonry(),
@@ -290,6 +290,9 @@ TINTS = {
     "loaves": ("#9a6430", "#7c4a20", "#b98544"),
     "boxes": ("#6b482a", "#4a3020", "#8a704c", "#585848", "#743f25"),
 }
+# What labels are printed on, and with.
+PAPERS = ("#c9bc98", "#b89a5c", "#a8442e", "#cfc6ae", "#7f8a5c")
+INKS = ("#5a1c14", "#1f2f3c", "#2a2119", "#8a6a28", "#24402c")
 CLOTHS = ("#c9b083", "#b98e5a", "#a8553a", "#7d8a62", "#d6c6a0")
 
 
@@ -340,17 +343,32 @@ def drape(w, x0, x1, z0, z1, y, tint, glow, folds, sway=0.03):
 
 
 def figure(w, x, y, floor, tall, glow, lamp, hat=True):
-    """Someone standing in the room, dark against it."""
-    bm = w.part("inside")
-    first = len(bm.faces)
-    s = tall / 1.75
-    body = Matrix.Translation((x, y, floor)) @ Matrix.Diagonal((s, s * 0.62, s, 1))
-    shapes.lathe(bm, [(0.2, 0.55), (0.19, 0.95), (0.23, 1.25), (0.235, 1.38), (0.17, 1.47), (0.07, 1.5), (0.062, 1.56)], body, 14)
-    head = Matrix.Translation((x, y, floor)) @ Matrix.Diagonal((s, s, s, 1))
-    shapes.lathe(bm, [(0.045, 1.53), (0.085, 1.59), (0.095, 1.67), (0.08, 1.75), (0.0, 1.79)], head, 12)
+    """Someone at work in the room, with their back to the street."""
+    bm, rnd = w.part("inside"), w.rnd
+    at = Matrix.Translation((x, y, floor)) @ Matrix.Rotation(math.pi + rnd.uniform(-0.5, 0.5), 4, "Z") @ Matrix.Scale(tall / 1.76, 4)
+
+    def colored(tint, shape):
+        first = len(bm.faces)
+        shape()
+        w.paint(first, tint, glow * 0.7, lamp)
+
+    slim = at @ Matrix.Diagonal((1.0, 0.6, 1.0, 1.0))
+    shirt = rnd.choice(("#8d8268", "#59483a", "#46505a", "#7a4334"))
+    colored("#2c231e", lambda: shapes.lathe(bm, [(0.13, 0.0), (0.15, 0.5), (0.185, 0.85), (0.17, 1.02)], slim, 12))
+    colored(shirt, lambda: shapes.lathe(bm, [(0.17, 1.0), (0.185, 1.15), (0.2, 1.3), (0.195, 1.39), (0.15, 1.45), (0.075, 1.49), (0.055, 1.5)], slim, 14))
+    # An apron's strings.
+    colored("#b3a487", lambda: shapes.lathe(bm, [(0.181, 1.03), (0.188, 1.035), (0.191, 1.06), (0.186, 1.065)], slim, 14))
+    for side in (-1, 1):
+        reach = rnd.uniform(0.0, 0.1)
+        arm = [at @ Vector((side * px, py, pz)) for px, py, pz in ((0.165, 0.0, 1.405), (0.225, -0.01, 1.33), (0.25, 0.0, 1.17), (0.215, -0.13 - reach, 1.06 + reach))]
+        colored(shirt, lambda line=arm: shapes.tube(bm, line, lambda t: 0.056 - 0.016 * t, 8))
+        hand = [arm[-1], at @ Vector((side * 0.16, -0.24 - reach, 1.05 + reach)), at @ Vector((side * 0.135, -0.3 - reach, 1.03 + reach))]
+        colored("#9a6b4e", lambda line=hand: shapes.tube(bm, line, lambda t: 0.03 + 0.012 * math.sin(t * math.pi), 7))
+    head = at @ Matrix.Diagonal((0.86, 1.0, 1.0, 1.0))
+    colored("#9a6b4e", lambda: shapes.lathe(bm, [(0.05, 1.47), (0.05, 1.53), (0.068, 1.56), (0.082, 1.61), (0.088, 1.66), (0.085, 1.7), (0.0, 1.71)], head, 12))
+    colored(rnd.choice(("#1d1512", "#3a2417", "#57504a")), lambda: shapes.lathe(bm, [(0.066, 1.565), (0.086, 1.61), (0.096, 1.66), (0.093, 1.705), (0.075, 1.745), (0.04, 1.765), (0.0, 1.768)], head @ Matrix.Translation((0, 0.02, 0)), 12))
     if hat:
-        shapes.lathe(bm, [(0.1, 1.725), (0.165, 1.72), (0.165, 1.728), (0.1, 1.745), (0.098, 1.81), (0.06, 1.835), (0.0, 1.82)], head, 14)
-    w.paint(first, "#241a16", glow, lamp)
+        colored("#2c2622", lambda: shapes.lathe(bm, [(0.1, 1.705), (0.165, 1.7), (0.165, 1.708), (0.102, 1.725), (0.098, 1.79), (0.06, 1.815), (0.0, 1.8)], head, 14))
 
 
 def goods(w, kind, x0, x1, z, y, glow, lamp, sides=9):
@@ -358,34 +376,65 @@ def goods(w, kind, x0, x1, z, y, glow, lamp, sides=9):
     bm, rnd = w.part("inside"), w.rnd
     x = x0 + 0.06
     while x < x1 - 0.16:
-        size, tint = rnd.uniform(0.8, 1.2), rnd.choice(TINTS[kind])
+        size, tint, paper, ink = rnd.uniform(0.8, 1.2), rnd.choice(TINTS[kind]), rnd.choice(PAPERS), rnd.choice(INKS)
+        tins = 0.115 * rnd.choice((1, 1, 1, 2, 3))
         for _ in range(rnd.randint(2, 6) if kind != "hats" else 1):
             if x > x1 - 0.1 or rnd.random() < 0.07:
                 break
-            first = len(bm.faces)
             spot = Matrix.Translation((x, y + rnd.uniform(-0.03, 0.03), z)) @ Matrix.Rotation(rnd.uniform(-0.15, 0.15), 4, "Z") @ Matrix.Scale(size, 4)
+            bright = glow * rnd.uniform(0.75, 1.1)
+
+            def ring(color, profile, turns=sides, spot=spot, bright=bright):
+                first = len(bm.faces)
+                shapes.lathe(bm, profile, spot, turns)
+                w.paint(first, color, bright, lamp)
+
+            def front(color, wide, low, high, off, spot=spot, bright=bright):
+                """A label across the front, `off` from the middle."""
+                first = len(bm.faces)
+                quad(bm, [spot @ Vector((px, -off, pz)) for px, pz in ((-wide / 2, low), (wide / 2, low), (wide / 2, high), (-wide / 2, high))])
+                w.paint(first, color, bright, lamp)
+
             if kind == "bottles":
-                shapes.lathe(bm, [(0.038, 0), (0.038, 0.155), (0.014, 0.2), (0.013, 0.265), (0, 0.268)], spot, sides)
+                ring(tint, [(0.036, 0), (0.038, 0.006), (0.038, 0.15), (0.032, 0.172), (0.016, 0.2), (0.013, 0.215)])
+                ring(paper, [(0.0386, 0.045), (0.0386, 0.115)])
+                ring(ink, [(0.0392, 0.085), (0.0392, 0.1)])
+                ring(ink, [(0.0135, 0.215), (0.0145, 0.222), (0.0135, 0.262), (0, 0.266)])
                 step = 0.095
             elif kind == "tins":
-                tall = 0.115 * rnd.choice((1, 1, 1, 2, 3))
-                shapes.lathe(bm, [(0.048, 0.0), (0.048, tall), (0, tall - 0.004)], spot, sides)
+                ring("#8d8878", [(0.047, 0.0), (0.0495, 0.003), (0.047, 0.007), (0.047, tins - 0.007), (0.0495, tins - 0.003), (0.045, tins), (0.043, tins - 0.005), (0, tins - 0.005)])
+                ring(tint, [(0.0476, 0.01), (0.0476, tins - 0.01)])
+                ring(paper, [(0.0482, tins * 0.38), (0.0482, tins * 0.68)])
+                ring(ink, [(0.0486, tins * 0.48), (0.0486, tins * 0.58)])
                 step = 0.115
             elif kind == "hats":
-                shapes.lathe(bm, [(0.02, 0), (0.02, 0.16), (0.09, 0.17), (0.15, 0.165), (0.155, 0.175), (0.1, 0.19), (0.095, 0.27), (0.06, 0.3), (0.0, 0.285)], spot, 14)
+                ring("#6b4a2c", [(0.055, 0), (0.05, 0.012), (0.012, 0.02), (0.012, 0.165)], 12)
+                ring(tint, [(0.0, 0.16), (0.09, 0.163), (0.145, 0.158), (0.158, 0.168), (0.15, 0.176), (0.1, 0.178), (0.096, 0.185)], 20)
+                ring(ink, [(0.0975, 0.18), (0.0965, 0.205)], 20)
+                ring(tint, [(0.096, 0.2), (0.093, 0.265), (0.075, 0.292), (0.05, 0.288), (0.0, 0.272)], 20)
                 step = 0.36
+            elif kind == "loaves":
+                first = len(bm.faces)
+                shapes.block(bm, (0, 0, 0.045), (0.2, 0.12, 0.09), 0.04, spot, 2)
+                w.paint(first, tint, bright, lamp)
+                step = 0.212
             else:
-                wide, tall, deep = {"books": (0.036, 0.22, 0.16), "loaves": (0.2, 0.09, 0.12), "boxes": (0.24, 0.2, 0.2)}[kind]
+                wide, tall, deep = {"books": (0.036, 0.22, 0.16), "boxes": (0.24, 0.2, 0.2)}[kind]
                 tall *= rnd.uniform(0.85, 1.15)
-                solid = Matrix.Translation((0, 0, tall / 2))
-                if kind == "loaves":
-                    shapes.block(bm, (0, 0, tall / 2), (wide, deep, tall), 0.04, spot, 2)
+                first = len(bm.faces)
+                corners = [spot @ Vector((sx * wide / 2, sy * deep / 2, sz * tall)) for sz in (0, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                for face in ((0, 1, 5, 4), (3, 0, 4, 7), (1, 2, 6, 5), (4, 5, 6, 7)):
+                    quad(bm, [corners[k] for k in face])
+                w.paint(first, tint, bright, lamp)
+                if kind == "books":
+                    for low, high in ((0.12, 0.15), (0.62, 0.84)):
+                        front("#b08a48", wide * 0.96, tall * low, tall * high, deep / 2 + 0.001)
+                    front(tint, wide * 0.8, tall * 0.65, tall * 0.81, deep / 2 + 0.002)
                 else:
-                    corners = [spot @ solid @ Vector((sx * wide / 2, sy * deep / 2, sz * tall / 2)) for sz in (-1, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-                    for face in ((0, 1, 5, 4), (3, 0, 4, 7), (1, 2, 6, 5), (4, 5, 6, 7)):
-                        quad(bm, [corners[k] for k in face])
+                    front(paper, wide * 0.8, tall * 0.2, tall * 0.74, deep / 2 + 0.001)
+                    front(ink, wide * 0.62, tall * 0.5, tall * 0.65, deep / 2 + 0.002)
+                    front(ink, wide * 0.4, tall * 0.3, tall * 0.36, deep / 2 + 0.002)
                 step = wide + 0.012
-            w.paint(first, tint, glow * rnd.uniform(0.75, 1.1), lamp)
             x += step * size * rnd.uniform(1.0, 1.08)
         x += rnd.uniform(0.02, 0.09)
 
@@ -767,7 +816,7 @@ def signboard(w, x0, x1, shop, text_mesh):
             sign_lamp(w, x, high + 0.13)
 
 
-def sign_lamp(w, x, z, power=5, root=0.29):
+def sign_lamp(w, x, z, power=14, root=0.29):
     """A swan-necked lamp that leans out from something `root` in front of the wall."""
     bm = w.part("iron")
     neck = [(x, -root - 0.42 * math.sin(t * math.pi * 0.62), z + 0.02 + 0.2 * math.sin(t * math.pi)) for t in (k / 9 for k in range(10))]

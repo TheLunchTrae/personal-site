@@ -150,9 +150,9 @@ def cloth(name, colors, *, thread=420.0, stain="#1a120c", stripes=None, soak=0.6
     tone = t.mix_color(t.mul(_fade(t, hollow, 0.25, 0.85), 0.7), tone, rgba("#0d0906"))
     damp = t.mul(_fade(t, t.add(t.mul(broad, 0.8), t.mul(_fade(t, normal[2], 0.0, 0.9), 0.25)), 0.35, 0.62), soak)
     tone = t.mix_color(t.mul(damp, 0.45), tone, rgba("#100b08"))
-    rough = t.mix_float(damp, 0.85, 0.34)
+    rough = t.mix_float(damp, 0.9, 0.62)
     height = t.add(t.mul(weave, 0.0002), t.add(t.mul(slub, 0.0005), t.mul(speck, 0.0006)))
-    _finish(t, tone, rough, height, **{"Sheen Weight": sheen})
+    _finish(t, tone, rough, height, **{"Sheen Weight": sheen, "Specular IOR Level": 0.25})
     return mat
 
 

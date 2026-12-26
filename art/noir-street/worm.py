@@ -189,7 +189,8 @@ def _sheet(name, rows, marks, triangles):
     """A mesh from a grid of points, thinned where it is flat, and unrolled for its texture."""
     m, n = rows.shape[:2]
     number = np.arange(m * n).reshape(m, n)
-    quads = np.stack([number[:-1, :-1], number[:-1, 1:], number[1:, 1:], number[1:, :-1]], axis=2).reshape(-1, 4)
+    # Wound so that the hide faces out, and the gullet, which doubles back, faces in.
+    quads = np.stack([number[:-1, :-1], number[1:, :-1], number[1:, 1:], number[:-1, 1:]], axis=2).reshape(-1, 4)
     obj = S.mesh(name, rows.reshape(-1, 3), quads)
     along = np.concatenate([np.zeros((1, n)), np.cumsum(np.linalg.norm(np.diff(rows, axis=0), axis=2), axis=0)]).mean(axis=1)
     around = np.concatenate([np.zeros((m, 1)), np.cumsum(np.linalg.norm(np.diff(rows, axis=1), axis=2), axis=1)], axis=1)
@@ -260,10 +261,10 @@ def _teeth(body):
     """Five rings of teeth, each hooked down the gullet, and spines behind the lip."""
     bm = bmesh.new()
     rnd = random.Random(77)
-    for s, r, count, long, thick in ((-1.5, 3.78, 17, 2.15, 0.27), (-0.8, 3.4, 23, 1.4, 0.18), (0.4, 2.95, 20, 1.0, 0.15), (1.7, 2.5, 18, 0.75, 0.12), (3.1, 2.05, 15, 0.6, 0.1)):
+    for s, r, count, long, thick in ((-1.5, 3.78, 27, 1.9, 0.17), (-0.8, 3.4, 31, 1.3, 0.12), (0.4, 2.95, 24, 1.0, 0.11), (1.7, 2.5, 18, 0.75, 0.12), (3.1, 2.05, 15, 0.6, 0.1)):
         for k in range(count):
             a = 2 * math.pi * (k + rnd.uniform(-0.22, 0.22)) / count
-            size = long * rnd.choice((1.0, 0.8, 1.2, 0.62, 1.0, 0.4))
+            size = long * rnd.choice((1.0, 0.7, 1.35, 0.5, 0.9, 0.3))
             at = body.place(np.array([s + rnd.uniform(-0.1, 0.1)]), np.array([a]), np.array([r + 0.18]))[0]
             _, along, _, _ = body.frame(np.array([s]))
             middle = body.place(np.array([s]), np.array([a]), np.array([0.0]))[0]
@@ -400,7 +401,7 @@ def _material():
     color = t.ramp(shine, [(0.0, rgba("#a83408")), (0.5, rgba("#ee8a18")), (1.0, rgba("#ffc84a"))])
 
     wet = step(t.noise(t.combine(t.mul(around, 2.2), t.mul(along, 0.35), 3.0), 1.0, detail=5.0).outputs["Fac"], 0.42, 0.62)
-    gloss = t.mix_float(plate, 0.2, t.mix_float(wet, 0.46, 0.22))
+    gloss = t.mix_float(plate, 0.3, t.mix_float(wet, 0.55, 0.34))
     gloss = t.mix_float(t.math("MAXIMUM", crust, lichen), gloss, 0.62)
     height = t.add(t.mul(fine, 0.045), t.add(t.mul(middle, 0.11), t.mul(grain, 0.05)))
     height = t.add(height, t.mul(t.sub(1.0, web), t.mul(shine, 0.03)))
@@ -481,7 +482,7 @@ def worm():
         _unroll(obj, body, ends)
         obj.data.materials.append(hide)
         parts.append(obj)
-    ivory = _ivory("GatewormTooth", "#d8c79a", "#4a2a16", 0.2)
+    ivory = _ivory("GatewormTooth", "#a58c62", "#2c140c", 0.2)
     horn = _ivory("GatewormHorn", "#a08a5c", "#2a2016", 0.35)
     shell = _ivory("GatewormShell", "#b9ad8c", "#3a3424", 0.6)
     spit = _ivory("GatewormSpit", "#d8b870", "#8a6a34", 0.08)
@@ -495,7 +496,7 @@ def worm():
     for part in parts:
         part["bake"] = "Worm"
         part["laid_out"] = "rectangles"
-    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 170_000, 2.0, parts, only=False)
+    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 60_000, 2.0, parts, only=False)
     # What the burning city throws back up at it, from low on the left.
-    _shine("GatewormUnder", (-9.0, 36.0, 3.0), 150_000, 3.0, parts, only=True)
+    _shine("GatewormUnder", (-9.0, 36.0, 3.0), 95_000, 3.0, parts, only=True)
     return parts, [x, y, z - 1.6]

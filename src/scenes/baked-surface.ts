@@ -42,6 +42,8 @@ export interface CloseUp {
   time: THREE.IUniform<number>;
   /** Whether smooth parts are puddles rather than polish. */
   water: boolean;
+  /** From `grainTexture`, for a surface whose own textures are too coarse to stand beside; null for one that isn't. */
+  grain: THREE.Texture | null;
 }
 
 /** The materials that glow, and how many times brighter each is than the screen shows it. */
@@ -202,6 +204,18 @@ const FRAGMENT_HEAD = /* glsl */ `
     uniform float time;
     uniform sampler2D tintMap;
   #endif
+  #ifdef GRAIN
+    uniform sampler2D grainMap;
+
+    // The pits and specks of a surface, finer than its baked textures hold: how
+    // they tilt it, and how light each spot is. They lie on the world's axes, so
+    // no layout is needed, and average out where they are too far off to see.
+    vec3 grain(vec3 normal) {
+      vec3 across = abs(normal);
+      vec2 on = across.y > max(across.x, across.z) ? vWorld.xz : vec2(across.x > across.z ? vWorld.z : vWorld.x, vWorld.y);
+      return (texture2D(grainMap, on * 1.7).rgb + texture2D(grainMap, on.yx * 5.3 + 0.37).rgb) - 1.0;
+    }
+  #endif
 
   // The normal that the baked bumps give the ground. Its length falls short of
   // one where the texture averages bumps that point different ways.
@@ -341,6 +355,12 @@ const FRAGMENT_BODY = /* glsl */ `
       vec3 flatNormal = normal;
       normal = bump / evenness;
       float scatter = max(1.0 - evenness - 0.01, 0.0) / evenness;
+      #ifdef GRAIN
+        vec3 specks = grain(flatNormal);
+        normal = normalize(normal + (specks.x * vec3(flatNormal.z, 0.0, -flatNormal.x) + specks.y * vec3(0.0, 1.0, 0.0)) * 0.3);
+        roughness = clamp(roughness + specks.z * 0.25, 0.04, 1.0);
+        outgoingLight *= 1.0 + specks.z * 0.55;
+      #endif
       #ifdef STANDING_WATER
         // Seen at a slant, a stone's grain is finer than a pixel along the view
         // but not across it, where it would glitter. A film of water evens it.
@@ -455,10 +475,10 @@ const PANE_FRAGMENT = /* glsl */ `
     vec3 dir = ray / max(distance, 1e-4);
     vec3 normal = normalize(vFacing);
     normal = faceforward(normal, dir, normal);
-    // Old glass isn't flat, so what it mirrors swims.
+    // Old glass isn't flat, so what it mirrors swims a little.
     vec2 on = vec2(vWorld.x + vWorld.z, vWorld.y);
-    vec2 swim = vec2(blotches(on * 3.1), blotches(on * 2.3 + 40.0)) - 0.5;
-    normal = normalize(normal + vec3(swim.x, swim.y, -swim.x) * 0.03);
+    vec2 swim = vec2(blotches(on * 1.9), blotches(on * 1.4 + 40.0)) - 0.5;
+    normal = normalize(normal + vec3(swim.x, swim.y, -swim.x) * 0.006);
     float facing = clamp(-dot(normal, dir), 0.0, 1.0);
     // Both sides of the pane reflect.
     float share = 0.08 + 0.87 * pow(1.0 - facing, 5.0);
@@ -473,6 +493,58 @@ const PANE_FRAGMENT = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
+
+/** Fine noise that tiles, for `CloseUp.grain`: a tilt in red and green, and a tone in blue, each even around a half. */
+export function grainTexture(): THREE.DataTexture {
+  const size = 256;
+  const heights = new Float32Array(size * size);
+  // Specks of a few sizes, the smallest a texel wide. Each layer's grid wraps, so the texture tiles.
+  for (const [cells, share] of [
+    [16, 0.2],
+    [32, 0.25],
+    [64, 0.3],
+    [128, 0.35],
+    [256, 0.3],
+  ] as const) {
+    let state = cells * 7919;
+    const spots = Float32Array.from({ length: cells * cells }, () => {
+      state = (state * 1_664_525 + 1_013_904_223) % 4_294_967_296;
+      return state / 4_294_967_296 - 0.5;
+    });
+    const spot = (x: number, y: number): number => spots[(y % cells) * cells + (x % cells)] ?? 0;
+    for (let y = 0; y < size; y++) {
+      const down = (y * cells) / size;
+      const row = Math.floor(down);
+      for (let x = 0; x < size; x++) {
+        const along = (x * cells) / size;
+        const column = Math.floor(along);
+        const top = THREE.MathUtils.lerp(spot(column, row), spot(column + 1, row), along - column);
+        const bottom = THREE.MathUtils.lerp(spot(column, row + 1), spot(column + 1, row + 1), along - column);
+        heights[y * size + x] = (heights[y * size + x] ?? 0) + THREE.MathUtils.lerp(top, bottom, down - row) * share;
+      }
+    }
+  }
+  const at = (x: number, y: number): number => heights[((y + size) % size) * size + ((x + size) % size)] ?? 0;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tilt = [at(x - 1, y) - at(x + 1, y), at(x, y - 1) - at(x, y + 1), at(x, y)];
+      pixels.set(
+        [...tilt.map((value) => 127.5 + 255 * THREE.MathUtils.clamp(value, -0.5, 0.5)), 255],
+        (y * size + x) * 4,
+      );
+    }
+  }
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 /** Window glass, over the baked room behind it: what the pane mirrors, and the dust that rain left on it. */
 export function windowGlass(probe: Probe, fog: Fog): THREE.ShaderMaterial {
@@ -521,6 +593,9 @@ export function bakedSurface(
   }
   if (close !== null) {
     defines['CLOSE_UP'] = close.lamps.length;
+    if (close.grain !== null) {
+      defines['GRAIN'] = '';
+    }
     if (close.water) {
       defines['STANDING_WATER'] = '';
     }
@@ -548,6 +623,7 @@ export function bakedSurface(
       lampSize: { value: close?.lamps.map((lamp) => lamp.size) },
       time: close?.time ?? { value: 0 },
       tintMap: { value: tint },
+      grainMap: { value: close?.grain ?? null },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`)

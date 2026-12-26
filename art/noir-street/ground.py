@@ -314,7 +314,7 @@ def road(p, x, y):
     tar = repairs(p, x, y)
     split = S.smoothstep(0.03, 0.0, np.abs(p.noise(0.27, 3, 72))) * S.smoothstep(0.02, 0.1, tar)
     chippings = p.noise(0.0105, 2, 73)
-    tar_top = lie + 0.0025 - 0.01 * S.smoothstep(0.0, 0.3, tar) + p.noise(0.235, 3, 74) * 0.0035 + chippings * 0.0011 - split * 0.005
+    tar_top = lie + 0.0025 - 0.01 * S.smoothstep(0.0, 0.3, tar) + p.noise(0.235, 3, 74) * 0.0035 + chippings * 0.002 - split * 0.005
     is_tar = (tar > 0) & (tar_top > ground - 0.008 * S.smoothstep(0.0, 0.06, tar) - 0.0005)
     ground = np.where(is_tar, tar_top, ground)
     is_stone &= ~is_tar
@@ -358,7 +358,8 @@ def road(p, x, y):
     film = p.noise(0.235, 4, 57) * 0.5 + 0.5
     rough = np.where(is_stone, 0.16 + 0.24 * film + 0.12 * s.each(58) + 0.05 * grit, 0.5 + 0.1 * grit)
     rough = np.where(is_stone, rough + 0.12 * pits, rough)
-    rough = np.where(is_tar, 0.34 + 0.16 * film + 0.1 * chippings, rough)
+    # Smooth and level, tar would mirror the sky as one pale sheet, so its grit keeps it dull.
+    rough = np.where(is_tar, 0.56 + 0.16 * film + 0.1 * chippings, rough)
     look = Look(ground, tone, rough)
     ironwork(p, x, y, look)
     # Beside a puddle everything is soaked, but still rougher than water, which the

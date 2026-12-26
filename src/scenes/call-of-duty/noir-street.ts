@@ -3,7 +3,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import art from '../../../art/noir-street/scene.json';
-import { bakedSurface, GroundMirror, type Lamp, type Probe, windowGlass } from '../baked-surface';
+import { bakedSurface, grainTexture, GroundMirror, type Lamp, type Probe, windowGlass } from '../baked-surface';
 import { Bloom } from './bloom';
 import { glassShells } from './gumball-globe';
 import type { Quality } from './quality';
@@ -42,6 +42,8 @@ const CORNER: ReadonlySet<string> = new Set([
 ]);
 /** The meshes baked to be seen from close by. */
 const CLOSE: ReadonlySet<string> = new Set(art.close.map((atlas) => `Baked_${atlas}`));
+/** The meshes whose own textures are fine enough to stand beside. */
+const FINEST: ReadonlySet<string> = new Set(art.finest.map((atlas) => `Baked_${atlas}`));
 const MANHOLE = new THREE.Vector3(2.4, 0, -6);
 /** Where the worm's glow shows: in the middle of its open mouth. */
 const WORM_GLOW = new THREE.Vector3(10.3, 17.6, -61);
@@ -129,7 +131,7 @@ const TIERS: Record<Quality, TierSettings> = {
     backdrop: 'backdrop-2k.webp',
     mirror: 0,
     mirrorSamples: 0,
-    rain: 700,
+    rain: 1600,
     ripples: 40,
     mist: 1,
     steam: 3,
@@ -141,7 +143,7 @@ const TIERS: Record<Quality, TierSettings> = {
     backdrop: 'backdrop-2k.webp',
     mirror: 0.75,
     mirrorSamples: 0,
-    rain: 1500,
+    rain: 3600,
     ripples: 100,
     mist: 2,
     steam: 5,
@@ -153,7 +155,7 @@ const TIERS: Record<Quality, TierSettings> = {
     backdrop: 'backdrop-4k.webp',
     mirror: 1.5,
     mirrorSamples: 2,
-    rain: 2800,
+    rain: 7000,
     ripples: 180,
     mist: 3,
     steam: 7,
@@ -188,11 +190,14 @@ const RAIN_VERTEX = /* glsl */ `
     float y = mod(drop.z - drop.w * time, height);
     vec2 ground = cameraPosition.xz + mod(drop.xy - cameraPosition.xz, RAIN_FIELD) - RAIN_FIELD / 2.0;
     vec3 center = vec3(ground.x, y, ground.y);
-    vec4 view = viewMatrix * vec4(center + vec3(0.0, position.y * 0.34, 0.0), 1.0);
-    view.x += position.x * 0.012;
+    // The faster a drop falls, the longer the streak it leaves.
+    vec4 view = viewMatrix * vec4(center + vec3(0.0, position.y * drop.w * 0.05, 0.0), 1.0);
+    // Never thinner than about a pixel, or it would flicker; what it gains in width it loses in light.
+    float wide = max(0.0035, 0.0011 * -view.z);
+    view.x += position.x * wide;
     vAlong = position.y + 0.5;
     // Gone by the lens, where a drop would be a pillar across the view.
-    vFade = exp(-0.06 * -view.z) * smoothstep(1.0, 4.0, -view.z);
+    vFade = exp(-0.05 * -view.z) * smoothstep(0.8, 3.0, -view.z) * (0.0035 / wide) * (0.55 + 0.45 * fract(drop.x * 7.3));
     gl_Position = projectionMatrix * view;
   }
 `;
@@ -203,7 +208,7 @@ const RAIN_FRAGMENT = /* glsl */ `
   varying float vFade;
   void main() {
     float streak = smoothstep(0.0, 0.9, vAlong) * (1.0 - smoothstep(0.9, 1.0, vAlong));
-    gl_FragColor = vec4(vec3(0.62, 0.72, 0.9) * streak * opacity * vFade, 1.0);
+    gl_FragColor = vec4(vec3(0.82, 0.78, 0.74) * streak * opacity * vFade, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -234,7 +239,7 @@ const RIPPLE_FRAGMENT = /* glsl */ `
     float r = length(vUv) * 2.0;
     float ring = 1.0 - smoothstep(0.0, 0.08, abs(r - vAge));
     float alpha = ring * (1.0 - vAge) * step(r, 1.0) * opacity;
-    gl_FragColor = vec4(vec3(0.72, 0.78, 0.9) * alpha, 1.0);
+    gl_FragColor = vec4(vec3(0.8, 0.76, 0.72) * alpha, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -261,7 +266,7 @@ const HAZE_FRAGMENT = /* glsl */ `
   varying float vDepth;
   void main() {
     // Brightest under the lantern and through the cone's middle, fading with distance.
-    float glow = pow(vHeight, 1.6) * pow(vEdge, 1.8) * exp(-0.035 * vDepth);
+    float glow = pow(vHeight, 1.6) * pow(vEdge, 3.0) * exp(-0.035 * vDepth);
     gl_FragColor = vec4(color * glow * opacity, 1.0);
     #include <colorspace_fragment>
   }
@@ -298,7 +303,9 @@ const MIST_FRAGMENT = /* glsl */ `
     float near = smoothstep(1.0, 5.0, vDepth) * exp(-0.04 * vDepth);
     // A sheet of mist seen along its edge would be a line across the view.
     float open = smoothstep(0.0, 0.12, abs(normalize(vWorld - cameraPosition).y));
-    gl_FragColor = vec4(color * smoothstep(0.35, 0.9, n) * near * open * opacity, 1.0);
+    // It thins out before the walls, which would cut it off in a line.
+    float clear = smoothstep(11.0, 7.0, abs(vWorld.x)) * smoothstep(9.0, 4.0, vWorld.z);
+    gl_FragColor = vec4(color * smoothstep(0.35, 0.9, n) * near * open * clear * opacity, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -467,7 +474,8 @@ export class NoirStreet {
     this.renderer = renderer;
     this.root = gltf.scene;
     this.environment = textures.environment;
-    this.images = [textures.backdrop, textures.sky, textures.probe, textures.surroundings];
+    const grain = grainTexture();
+    this.images = [textures.backdrop, textures.sky, textures.probe, textures.surroundings, grain];
     this.settings = TIERS[tier];
     this.effects = effects;
     renderer.getSize(this.size);
@@ -504,7 +512,9 @@ export class NoirStreet {
           fog: art.backdrop.fog,
           probe: CORNER.has(name) ? corner : probe,
           ground: wet ? this.mirror : null,
-          close: CLOSE.has(name) ? { lamps: lampsOn(name), time: this.time, water: wet } : null,
+          close: CLOSE.has(name)
+            ? { lamps: lampsOn(name), time: this.time, water: wet, grain: wet || FINEST.has(name) ? null : grain }
+            : null,
         });
         const tint = material instanceof THREE.MeshPhysicalMaterial ? material.specularColorMap : null;
         this.images.push(...[material.roughnessMap, material.normalMap, tint].filter((map) => map !== null));
@@ -793,7 +803,7 @@ export class NoirStreet {
     const geometry = new THREE.ConeGeometry(1, 1, 32, 1, true);
     const material = additive(HAZE_VERTEX, HAZE_FRAGMENT, {
       color: { value: new THREE.Color('#ffc98a') },
-      opacity: { value: 0.16 },
+      opacity: { value: 0.13 },
     });
     for (const [x, y, z, radius] of LANTERNS) {
       const cone = new THREE.Mesh(geometry, material);
@@ -812,7 +822,7 @@ export class NoirStreet {
           time: this.time,
           opacity: { value: 0.035 },
           // Ember-lit mist, under a burning sky.
-          color: { value: new THREE.Color(i === 1 ? '#b07aa0' : '#c48a6a') },
+          color: { value: new THREE.Color('#c48a6a') },
         }),
       );
       mist.rotation.x = -Math.PI / 2;
@@ -827,7 +837,7 @@ export class NoirStreet {
     const texture = puffTexture();
     for (let i = 0; i < this.settings.steam; i++) {
       const puff = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: texture, color: '#9aa6c4', transparent: true, depthWrite: false, opacity: 0 }),
+        new THREE.SpriteMaterial({ map: texture, color: '#a8957f', transparent: true, depthWrite: false, opacity: 0 }),
       );
       puff.renderOrder = 2;
       this.steam.push(puff);
