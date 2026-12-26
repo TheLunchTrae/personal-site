@@ -154,12 +154,8 @@ def tube(bm, points, radius, segments=10):
         side = ahead.orthogonal().normalized() if side is None else (side - ahead * side.dot(ahead)).normalized()
         up = ahead.cross(side)
         r = radius(i / (len(points) - 1)) if callable(radius) else radius
-        rings.append([bm.verts.new(p + (side * math.cos(a) + up * math.sin(a)) * r) for a in (2 * math.pi * k / segments for k in range(segments))])
-    for a, b in zip(rings, rings[1:]):
-        for k in range(segments):
-            bm.faces.new([a[k], a[(k + 1) % segments], b[(k + 1) % segments], b[k]])
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
+        rings.append([p + (side * math.cos(a) + up * math.sin(a)) * r for a in (2 * math.pi * k / segments for k in range(segments))])
+    skin(bm, rings)
 
 
 def finished(name, bm, material, smooth=38, closed=True):

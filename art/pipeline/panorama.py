@@ -34,7 +34,8 @@ camera.rotation_euler = (math.pi / 2, 0, -math.pi / 2)
 def show(predicate):
     for obj in bpy.data.objects:
         if obj.type == "MESH":
-            obj.hide_render = not predicate(obj.get("bake"))
+            bake = obj.get("bake")
+            obj.hide_render = bake == "LiveOnly" or not predicate(bake)
 
 
 def set_look(transform, look):

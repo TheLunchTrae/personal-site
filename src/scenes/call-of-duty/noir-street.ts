@@ -3,7 +3,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import art from '../../../art/noir-street/scene.json';
-import { bakedSurface, GroundMirror, type Lamp, type Probe } from '../baked-surface';
+import { bakedSurface, GroundMirror, type Lamp, type Probe, windowGlass } from '../baked-surface';
 import { Bloom } from './bloom';
 import { glassShells } from './gumball-globe';
 import type { Quality } from './quality';
@@ -32,11 +32,19 @@ const LANTERNS = [
 ] as const;
 /** The baked meshes that lie on the ground and mirror the scene. */
 const GROUND: ReadonlySet<string> = new Set(['Baked_Corner', 'Baked_GroundNear', 'Baked_GroundFar', 'Baked_Canal']);
-/** The machine's corner, baked to be seen from close by. The rest of the street isn't. */
-const CLOSE: ReadonlySet<string> = new Set(['Baked_Corner', 'Baked_Pillar', 'Baked_Machine', 'Baked_Crank']);
+/** The machine's corner, whose panorama was taken there. */
+const CORNER: ReadonlySet<string> = new Set([
+  'Baked_Corner',
+  'Baked_Pillar',
+  'Baked_Machine',
+  'Baked_Crank',
+  'Baked_GroundNear',
+]);
+/** The meshes baked to be seen from close by. */
+const CLOSE: ReadonlySet<string> = new Set(art.close.map((atlas) => `Baked_${atlas}`));
 const MANHOLE = new THREE.Vector3(2.4, 0, -6);
-/** Where the worm's glow shows: just before and below its tip, whose lip would hide a glow at the tip itself. */
-const WORM_GLOW = new THREE.Vector3(10.5, 15.5, -61.5);
+/** Where the worm's glow shows: in the middle of its open mouth. */
+const WORM_GLOW = new THREE.Vector3(10.3, 17.6, -61);
 /** The quay, where the plaza's ground ends. */
 const PLAZA_END = -38;
 
@@ -49,14 +57,25 @@ function lamp(at: [number, number, number], color: string, power: number, size: 
 
 /** The shop window's light from behind the menu's camera, which nothing in the scene shows. */
 const WINDOW = lamp([1.8, 3.2, 3], '#ffcf96', 7, 0.8);
-/** The lights around the corner, placed as the bake's are. The wet ground mirrors all but the window. */
+/** The pillar's own lamp. */
+const PILLAR_LAMP = lamp([-0.73, 3.3, 0.72], '#ffc98a', 7, 0.12);
+const STREET_LAMPS = LANTERNS.map(([x, y, z]) => lamp([x, y, z], '#ffc98a', 45, 0.2));
+/** The lights around the corner, placed as the bake's are. */
 const CORNER_LAMPS: readonly Lamp[] = [
   WINDOW,
-  lamp([-0.73, 3.3, 0.72], '#ffc98a', 7, 0.12),
+  PILLAR_LAMP,
   lamp([6.6, 4.55, -8.6], '#ffc98a', 60, 0.2),
   lamp([-6.2, 4.55, -4.2], '#ffc98a', 30, 0.2),
   lamp([8.4, 4.6, -10.4], '#3fd8c8', 60, 0.9),
 ];
+
+/** The lamps whose highlights show on a mesh. The wet ground mirrors all but the window. */
+function lampsOn(name: string): readonly Lamp[] {
+  if (GROUND.has(name)) {
+    return [WINDOW];
+  }
+  return CORNER.has(name) ? CORNER_LAMPS : STREET_LAMPS;
+}
 
 /** Where probe.webp was rendered from. */
 const PROBE_FROM = new THREE.Vector3().fromArray(art.environments.probe.from);
@@ -478,15 +497,14 @@ export class NoirStreet {
       const material: unknown = node.material;
       const name = material instanceof THREE.Material ? material.name : '';
       if (name.startsWith('Baked_') && material instanceof THREE.MeshStandardMaterial) {
-        const close = CLOSE.has(name);
         const wet = GROUND.has(name);
         node.material = bakedSurface(material, {
           sky: textures.sky,
           // The backdrop was faded by the same haze when it was rendered, so the two meet.
           fog: art.backdrop.fog,
-          probe: close ? corner : probe,
+          probe: CORNER.has(name) ? corner : probe,
           ground: wet ? this.mirror : null,
-          close: close ? { lamps: wet ? [WINDOW] : CORNER_LAMPS, time: this.time, water: wet } : null,
+          close: CLOSE.has(name) ? { lamps: lampsOn(name), time: this.time, water: wet } : null,
         });
         const tint = material instanceof THREE.MeshPhysicalMaterial ? material.specularColorMap : null;
         this.images.push(...[material.roughnessMap, material.normalMap, tint].filter((map) => map !== null));
@@ -499,6 +517,8 @@ export class NoirStreet {
         this.lamps.set(glow, LAMP_POWER);
       } else if (node.name.startsWith('LampGlass')) {
         node.material = glass;
+      } else if (node.name === 'Panes') {
+        node.material = windowGlass(probe, art.backdrop.fog);
       } else if (node.name === 'Machine_Eyes') {
         // The beast on the crest watches with violet eyes, bright enough to bloom.
         node.material = new THREE.MeshBasicMaterial({

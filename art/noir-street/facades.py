@@ -1,0 +1,1179 @@
+"""The buildings around the plaza: brick and stucco fronts with windows set into them,
+rooms behind the glass, shopfronts, and stone trim.
+
+A wall is built facing -Y with its foot at the origin: x runs along it, z up it, and
+-y out into the street. `Wall` gathers its parts by material and `Wall.finish` stands
+it in its place. Parts carry their own texture layouts, in meters, as strips and
+rectangles that pack tightly; faces that no one can see are never made.
+"""
+
+import math
+import random
+from dataclasses import dataclass
+
+import bmesh
+import bpy
+import materials as M
+import sculpt as S
+import shapes
+from mathutils import Matrix, Vector
+from nodes import rgba
+
+GROUND_FLOOR = M.GROUND_FLOOR
+FLOOR = M.FLOOR
+OUT = Vector((0, -1, 0))
+# How deep the windows sit in the wall.
+REVEAL = 0.16
+
+
+# -------------------------------------------------------------------- shapes
+def _uv(bm):
+    return bm.loops.layers.uv.get(S.LAYOUT) or bm.loops.layers.uv.new(S.LAYOUT)
+
+
+def quad(bm, corners):
+    """A flat rectangle from its corners, counterclockwise as seen from its front."""
+    a, b, c, d = (Vector(p) for p in corners)
+    layer = _uv(bm)
+    face = bm.faces.new([bm.verts.new(p) for p in (a, b, c, d)])
+    wide, tall = (b - a).length, (d - a).length
+    for corner, uv in zip(face.loops, ((0, 0), (wide, 0), (wide, tall), (0, tall))):
+        corner[layer].uv = uv
+    return face
+
+
+def panel(bm, x0, x1, z0, z1, y):
+    """A rectangle that faces the street."""
+    return quad(bm, ((x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)))
+
+
+def sweep(bm, profile, start, end, out=OUT, ends=(True, True)):
+    """A molding from start to end. Its profile is an open line of (out, up) points, from
+    the wall and back to it, so nothing is made where it meets the wall."""
+    start, end = Vector(start), Vector(end)
+    along = (end - start).normalized()
+    out = Vector(out)
+    up = out.cross(along)
+    layer = _uv(bm)
+    rings = [[bm.verts.new(at + out * o + up * u) for o, u in profile] for at in (start, end)]
+    length = (end - start).length
+    down = 0.0
+    for k in range(len(profile) - 1):
+        step = math.hypot(profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1])
+        face = bm.faces.new([rings[0][k], rings[0][k + 1], rings[1][k + 1], rings[1][k]])
+        for loop, uv in zip(face.loops, ((0, down), (0, down + step), (length, down + step), (length, down))):
+            loop[layer].uv = uv
+        down += step
+    for ring, wanted, flip in ((rings[0], ends[0], True), (rings[1], ends[1], False)):
+        if wanted and len(profile) > 2:
+            face = bm.faces.new(list(reversed(ring)) if flip else ring)
+            for loop in face.loops:
+                k = ring.index(loop.vert)
+                loop[layer].uv = (profile[k][0] * (-1 if flip else 1), profile[k][1])
+
+
+def bar_profile(wide, deep, bevel):
+    """A bar's front and sides, `wide` across and `deep` out from what it is fixed to."""
+    half = wide / 2
+    b = min(bevel, half * 0.9, deep * 0.9)
+    return [(0, half), (deep - b, half), (deep - b * 0.3, half - b * 0.3), (deep, half - b), (deep, -half + b), (deep - b * 0.3, -half + b * 0.3), (deep - b, -half), (0, -half)]
+
+
+def bar(bm, start, end, wide, deep, bevel=0.006, out=OUT, ends=(True, True)):
+    sweep(bm, bar_profile(wide, deep, bevel), start, end, out, ends)
+
+
+def loop(bm, x0, x1, z0, z1, y, section):
+    """A frame around a rectangle, mitered at its corners. `section` is a line of
+    (inward, out) points across the frame, from its outer edge to its inner one."""
+    layer = _uv(bm)
+    rings = []
+    for inward, out in section:
+        rings.append([bm.verts.new((x, y - out, z)) for x, z in ((x0 + inward, z0 + inward), (x1 - inward, z0 + inward), (x1 - inward, z1 - inward), (x0 + inward, z1 - inward))])
+    down = 0.0
+    for k, (a, b) in enumerate(zip(rings, rings[1:])):
+        step = math.hypot(section[k + 1][0] - section[k][0], section[k + 1][1] - section[k][1])
+        for side in range(4):
+            n = (side + 1) % 4
+            face = bm.faces.new([a[side], a[n], b[n], b[side]])
+            wide = (a[n].co - a[side].co).length
+            narrow = (b[n].co - b[side].co).length
+            shift = (wide - narrow) / 2 + section[k][0]
+            for corner, uv in zip(face.loops, ((section[k][0], down), (section[k][0] + wide, down), (shift + narrow, down + step), (shift, down + step))):
+                # Each side of the frame is an island.
+                corner[layer].uv = (uv[0], uv[1] + 40 * side)
+        down += step
+
+
+# ------------------------------------------------------------------ materials
+def make_materials():
+    def coat(name, tone, dirt, **more):
+        return M.worn(name, tone, "#5b4f45", **{"coat_rough": 0.3, "metal_rough": 0.6, "chips": 0.3, "tarnish": dirt, "tarnish_amount": 0.75, "rust": 0.0, "size": 2.0, "foot": 0.6, "beads": 0.6, "rays": 4, **more})
+
+    return {
+        "masonry": M.masonry(),
+        "stone": M.trim(),
+        "inside": M.inside(),
+        "sash_dark": coat("SashDark", "#2c2a26", "#0f0d0b"),
+        "sash_cream": coat("SashCream", "#9c8f74", "#3a3024"),
+        "sash_green": coat("SashGreen", "#2c4034", "#101812"),
+        "front_red": coat("FrontRed", "#5c1a14", "#1c0908", coat_rough=0.22),
+        "front_green": coat("FrontGreen", "#1f4030", "#0a140f", coat_rough=0.22),
+        "front_blue": coat("FrontBlue", "#22384a", "#0a1016", coat_rough=0.22),
+        "front_black": coat("FrontBlack", "#24201d", "#0b0a09", coat_rough=0.2),
+        "front_cream": coat("FrontCream", "#a39271", "#3d3022", coat_rough=0.24),
+        "gold": M.worn("SignGold", "#b98a3c", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.12, tarnish="#33240f", tarnish_amount=0.7, coat_metal=0.6, rust=0.0, size=1.5, rays=4),
+        "letter": coat("SignCream", "#d8c9a2", "#6a5636", chips=0.1),
+        "iron": M.worn("StreetIron", "#26221f", "#5d5148", coat_rough=0.42, metal_rough=0.5, chips=0.34, tarnish="#0f0c0b", tarnish_amount=0.7, rust=1.0, size=2.2, rays=4),
+        "zinc": M.worn("Zinc", "#6f706c", "#8b8a84", coat_rough=0.4, metal_rough=0.42, chips=0.2, tarnish="#2a2826", tarnish_amount=0.85, rust=0.6, size=3.0, foot=0.8, rays=4),
+        "tile": M.tile(),
+        "canvas_red": M.canvas("CanvasRed", "#6d1d17", "#b9a27c"),
+        "canvas_green": M.canvas("CanvasGreen", "#22452e", "#b5a682"),
+        "canvas_blue": M.canvas("CanvasBlue", "#24394f", "#b5a682"),
+    }
+
+
+# ----------------------------------------------------------------------- walls
+SHARES = {"front": 1.5, "gold": 1.4, "letter": 1.4, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "iron": 0.55}
+
+
+class Wall:
+    """One face of a building, from its foot up. `at` stands it in the street."""
+
+    def __init__(self, name, at, wide, tall, mats, bake, seed, *, plaster=0.0, sharp=1.0):
+        self.name, self.at, self.wide, self.tall = name, at, wide, tall
+        self.mats, self.bake, self.seed, self.plaster, self.sharp = mats, bake, seed, plaster, sharp
+        self.rnd = random.Random(int(seed * 1e6) + 5)
+        self.parts = {}
+        self.glass = bmesh.new()
+        self.holes = []
+        self.lights = []
+
+    def part(self, material):
+        bm = self.parts.get(material)
+        if bm is None:
+            bm = self.parts[material] = bmesh.new()
+            # Adding a layer later would drop every hold on what the mesh already has.
+            _uv(bm)
+            if material == "masonry":
+                bm.loops.layers.uv.new("Wall")
+                bm.faces.layers.float.new("paint")
+            if material.startswith("canvas"):
+                bm.loops.layers.uv.new("Stripes")
+            if material == "inside":
+                for name in ("tint", "lamp"):
+                    bm.faces.layers.float_vector.new(name)
+                for name in ("glow", "own", "texels"):
+                    bm.faces.layers.float.new(name)
+        return bm
+
+    def cut(self, x0, x1, z0, z1, deep=REVEAL):
+        """Takes an opening out of the wall and lines its sides."""
+        self.holes.append((x0, x1, z0, z1))
+        bm = self.part("masonry")
+        layer = bm.loops.layers.uv["Wall"]
+        for corners, across in (
+            (((x0, 0, z0), (x0, deep, z0), (x0, deep, z1), (x0, 0, z1)), True),
+            (((x1, deep, z0), (x1, 0, z0), (x1, 0, z1), (x1, deep, z1)), True),
+            (((x0, deep, z1), (x1, deep, z1), (x1, 0, z1), (x0, 0, z1)), False),
+        ):
+            face = quad(bm, corners)
+            for corner in face.loops:
+                x, y, z = corner.vert.co
+                corner[layer].uv = (y + 0.12, z) if across else (x, y)
+
+    def skin(self, low=0.0):
+        """The wall itself around its openings, as bands and piers that each lay out as a rectangle."""
+        bm = self.part("masonry")
+        layer = bm.loops.layers.uv["Wall"]
+        levels = sorted({low, self.tall, *(z for hole in self.holes for z in hole[2:])})
+        levels = [z for z in levels if low <= z <= self.tall]
+        for z0, z1 in zip(levels, levels[1:]):
+            if z1 - z0 < 1e-4:
+                continue
+            taken = sorted((h[0], h[1]) for h in self.holes if h[2] < z1 - 1e-4 and h[3] > z0 + 1e-4)
+            x = 0.0
+            for a, b in [*taken, (self.wide, self.wide)]:
+                if a - x > 1e-3:
+                    face = panel(bm, x, a, z0, z1, 0)
+                    for corner in face.loops:
+                        corner[layer].uv = (corner.vert.co.x, corner.vert.co.z)
+                x = max(x, b)
+
+    def window_glass(self, x0, x1, z0, z1, y):
+        # A pane is never quite true, so each catches the street at its own angle.
+        lean = [self.rnd.uniform(-0.004, 0.004) for _ in range(2)]
+        quad(self.glass, ((x0, y, z0), (x1, y + lean[0], z0), (x1, y + lean[0] + lean[1], z1), (x0, y + lean[1], z1)))
+
+    def letters(self, word, material):
+        """Moves lettering into one of the wall's parts."""
+        S.unfold(word)
+        self.part(material).from_mesh(word.data)
+        bpy.data.objects.remove(word)
+
+    def advertise(self, text, font, x, z, size, text_mesh):
+        """Paints words on the brick, centered on x, for time to wear off again."""
+        word = text_mesh(text, font, size, fine=False)
+        word.data.transform(Matrix.Translation((x, -0.004, z)) @ word.matrix_world.to_3x3().to_4x4())
+        S.unfold(word)
+        bm = self.part("masonry")
+        first = len(bm.faces)
+        bm.from_mesh(word.data)
+        bpy.data.objects.remove(word)
+        layer, painted = bm.loops.layers.uv["Wall"], bm.faces.layers.float["paint"]
+        bm.faces.ensure_lookup_table()
+        for face in bm.faces[first:]:
+            face[painted] = 1.0
+            for corner in face.loops:
+                corner[layer].uv = (corner.vert.co.x, corner.vert.co.z)
+
+    def finish(self):
+        done = []
+        for key, bm in self.parts.items():
+            if not bm.faces:
+                bm.free()
+                continue
+            # How much of the texture each face gets, for how close by it is seen.
+            texels = bm.faces.layers.float.get("texels") or bm.faces.layers.float.new("texels")
+            for face in bm.faces:
+                share = face[texels] or SHARES.get(key.split("_")[0], 1.0)
+                if key == "masonry":
+                    # A wall is made of loose bands, so each can have its own.
+                    share *= 1.2 if face.calc_center_median().z < GROUND_FLOOR else 0.9
+                face[texels] = share * self.sharp
+            obj = shapes.finished(f"{self.name}_{key}", bm, self.mats[key], closed=False)
+            obj.matrix_world = self.at
+            obj["bake"] = self.bake
+            obj["laid_out"] = "rectangles"
+            for name, value in (("bseed", self.seed), ("plaster", self.plaster)):
+                attribute = obj.data.attributes.new(name, "FLOAT", "FACE")
+                attribute.data.foreach_set("value", [value] * len(attribute.data))
+            done.append(obj)
+        if self.glass.faces:
+            me = bpy.data.meshes.new(f"Glass_{self.name}")
+            self.glass.to_mesh(me)
+            obj = bpy.data.objects.new(me.name, me)
+            bpy.context.scene.collection.objects.link(obj)
+            obj.matrix_world = self.at
+            obj["bake"] = "Glass"
+            obj.hide_render = True
+        self.glass.free()
+        return done
+
+    def light(self, at, wide, tall, power):
+        self.lights.append((self.lamp_at(*at), self.at.to_euler().z, wide, tall, power))
+
+    def lamp_at(self, x, y, z):
+        return tuple(self.at @ Vector((x, y, z)))
+
+    def paint(self, first, tint, glow, lamp, own=0.0):
+        """Colors the faces of the "inside" part made since there were `first` of them."""
+        bm = self.part("inside")
+        layers = bm.faces.layers
+        color, spot = layers.float_vector["tint"], layers.float_vector["lamp"]
+        bright, alone, texels = layers.float["glow"], layers.float["own"], layers.float["texels"]
+        bm.faces.ensure_lookup_table()
+        for face in bm.faces[first:]:
+            face[color], face[spot] = rgba(tint)[:3], lamp
+            face[bright], face[alone] = glow, own
+            # A room upstairs is glimpsed; a shop's goods are there to be looked at.
+            face[texels] = 0.7 if face.calc_center_median().z < SIGN[1] else 0.36
+
+
+# --------------------------------------------------------------------- insides
+WALLPAPERS = ("#8a7347", "#6d7a5a", "#8c5f4a", "#9a8a6c", "#5d6f70", "#a07a4c")
+TINTS = {
+    "bottles": ("#2f4722", "#5e3514", "#80602c", "#46200f", "#6b7a66"),
+    "tins": ("#742a1c", "#96803e", "#2f4a5e", "#a09674", "#3c5233", "#6b4426"),
+    "hats": ("#5a4a3a", "#3a3630", "#7a6242", "#4a2a20", "#6a6a62"),
+    "books": ("#5c2519", "#264034", "#75613a", "#33334a", "#8a7656", "#40291e"),
+    "loaves": ("#9a6430", "#7c4a20", "#b98544"),
+    "boxes": ("#6b482a", "#4a3020", "#8a704c", "#585848", "#743f25"),
+}
+CLOTHS = ("#c9b083", "#b98e5a", "#a8553a", "#7d8a62", "#d6c6a0")
+
+
+def room(w, x0, x1, z0, z1, y0, deep, tint, glow, lamp, floor=False):
+    """Three walls and a ceiling, seen from in front."""
+    bm = w.part("inside")
+    first = len(bm.faces)
+    y1 = y0 + deep
+    panel(bm, x0, x1, z0, z1, y1)
+    quad(bm, ((x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)))
+    quad(bm, ((x1, y1, z0), (x1, y0, z0), (x1, y0, z1), (x1, y1, z1)))
+    w.paint(first, tint, glow, lamp)
+    first = len(bm.faces)
+    quad(bm, ((x0, y1, z1), (x1, y1, z1), (x1, y0, z1), (x0, y0, z1)))
+    if floor:
+        quad(bm, ((x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)))
+    w.paint(first, "#a08c6a", glow, lamp)
+
+
+def pendant(w, x, y, z, drop, glow, lamp):
+    """A lamp on a cord: a shade, dark outside and bright within, over a bulb."""
+    bm = w.part("inside")
+    first = len(bm.faces)
+    shapes.lathe(bm, [(0.15, 0.0), (0.09, 0.075), (0.03, 0.11), (0.008, 0.13), (0.006, drop)], Matrix.Translation((x, y, z)), 12)
+    w.paint(first, "#3c5a48", glow, lamp)
+    first = len(bm.faces)
+    shapes.lathe(bm, [(0.0, -0.045), (0.035, -0.03), (0.05, 0.005), (0.14, 0.004)], Matrix.Translation((x, y, z)), 12)
+    w.paint(first, "#ffe2b0", 5.0 if glow > 0 else 0.05, lamp, 1.0)
+
+
+def drape(w, x0, x1, z0, z1, y, tint, glow, folds, sway=0.03):
+    """Hanging cloth with a room's light behind it."""
+    bm = w.part("inside")
+    layer = _uv(bm)
+    first = len(bm.faces)
+    n = max(4, int(folds * 4))
+    turn = w.rnd.uniform(0, 6)
+    rows = []
+    for z, spread in ((z1, 0.6), ((z0 + z1) / 2, 1.0), (z0, 1.15)):
+        rows.append([bm.verts.new((x0 + (x1 - x0) * k / n, y + sway * spread * math.sin(turn + k * math.pi / 2 + 0.3 * math.sin(k)), z)) for k in range(n + 1)])
+    for r in range(2):
+        for k in range(n):
+            face = bm.faces.new([rows[r + 1][k], rows[r + 1][k + 1], rows[r][k + 1], rows[r][k]])
+            for corner, (a, b) in zip(face.loops, ((k, r + 1), (k + 1, r + 1), (k + 1, r), (k, r))):
+                corner[layer].uv = ((x1 - x0) * a / n, (z1 - z0) * (1 - b / 2))
+    middle = ((x0 + x1) / 2, y - 30, (z0 + z1) / 2)
+    w.paint(first, tint, glow, w.lamp_at(*middle), 1.0)
+
+
+def figure(w, x, y, floor, tall, glow, lamp, hat=True):
+    """Someone standing in the room, dark against it."""
+    bm = w.part("inside")
+    first = len(bm.faces)
+    s = tall / 1.75
+    body = Matrix.Translation((x, y, floor)) @ Matrix.Diagonal((s, s * 0.62, s, 1))
+    shapes.lathe(bm, [(0.2, 0.55), (0.19, 0.95), (0.23, 1.25), (0.235, 1.38), (0.17, 1.47), (0.07, 1.5), (0.062, 1.56)], body, 14)
+    head = Matrix.Translation((x, y, floor)) @ Matrix.Diagonal((s, s, s, 1))
+    shapes.lathe(bm, [(0.045, 1.53), (0.085, 1.59), (0.095, 1.67), (0.08, 1.75), (0.0, 1.79)], head, 12)
+    if hat:
+        shapes.lathe(bm, [(0.1, 1.725), (0.165, 1.72), (0.165, 1.728), (0.1, 1.745), (0.098, 1.81), (0.06, 1.835), (0.0, 1.82)], head, 14)
+    w.paint(first, "#241a16", glow, lamp)
+
+
+def goods(w, kind, x0, x1, z, y, glow, lamp, sides=9):
+    """A shelf of things for sale, standing at height z along y: a few of one, then of another."""
+    bm, rnd = w.part("inside"), w.rnd
+    x = x0 + 0.06
+    while x < x1 - 0.16:
+        size, tint = rnd.uniform(0.8, 1.2), rnd.choice(TINTS[kind])
+        for _ in range(rnd.randint(2, 6) if kind != "hats" else 1):
+            if x > x1 - 0.1 or rnd.random() < 0.07:
+                break
+            first = len(bm.faces)
+            spot = Matrix.Translation((x, y + rnd.uniform(-0.03, 0.03), z)) @ Matrix.Rotation(rnd.uniform(-0.15, 0.15), 4, "Z") @ Matrix.Scale(size, 4)
+            if kind == "bottles":
+                shapes.lathe(bm, [(0.038, 0), (0.038, 0.155), (0.014, 0.2), (0.013, 0.265), (0, 0.268)], spot, sides)
+                step = 0.095
+            elif kind == "tins":
+                tall = 0.115 * rnd.choice((1, 1, 1, 2, 3))
+                shapes.lathe(bm, [(0.048, 0.0), (0.048, tall), (0, tall - 0.004)], spot, sides)
+                step = 0.115
+            elif kind == "hats":
+                shapes.lathe(bm, [(0.02, 0), (0.02, 0.16), (0.09, 0.17), (0.15, 0.165), (0.155, 0.175), (0.1, 0.19), (0.095, 0.27), (0.06, 0.3), (0.0, 0.285)], spot, 14)
+                step = 0.36
+            else:
+                wide, tall, deep = {"books": (0.036, 0.22, 0.16), "loaves": (0.2, 0.09, 0.12), "boxes": (0.24, 0.2, 0.2)}[kind]
+                tall *= rnd.uniform(0.85, 1.15)
+                solid = Matrix.Translation((0, 0, tall / 2))
+                if kind == "loaves":
+                    shapes.block(bm, (0, 0, tall / 2), (wide, deep, tall), 0.04, spot, 2)
+                else:
+                    corners = [spot @ solid @ Vector((sx * wide / 2, sy * deep / 2, sz * tall / 2)) for sz in (-1, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                    for face in ((0, 1, 5, 4), (3, 0, 4, 7), (1, 2, 6, 5), (4, 5, 6, 7)):
+                        quad(bm, [corners[k] for k in face])
+                step = wide + 0.012
+            w.paint(first, tint, glow * rnd.uniform(0.75, 1.1), lamp)
+            x += step * size * rnd.uniform(1.0, 1.08)
+        x += rnd.uniform(0.02, 0.09)
+
+
+def crate(bm, x0, x1, z0, z1, y0, y1):
+    """A box standing on something, without its back and underside."""
+    panel(bm, x0, x1, z0, z1, y0)
+    quad(bm, ((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)))
+    quad(bm, ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)))
+    quad(bm, ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)))
+
+
+# --------------------------------------------------------------------- windows
+def sash(w, material, x0, x1, z0, z1, y, panes):
+    """One glazed frame: rails and stiles, glazing bars, and glass."""
+    bm = w.part(material)
+    rail = 0.046
+    loop(bm, x0, x1, z0, z1, y, [(0.0, 0.0), (0.0, 0.022), (rail - 0.014, 0.022), (rail, 0.008), (rail, -0.004)])
+    across, up = panes
+    for k in range(1, across):
+        x = x0 + rail + (x1 - x0 - 2 * rail) * k / across
+        bar(bm, (x, y, z0 + rail), (x, y, z1 - rail), 0.022, 0.018, 0.005, ends=(False, False))
+    for k in range(1, up):
+        z = z0 + rail + (z1 - z0 - 2 * rail) * k / up
+        bar(bm, (x0 + rail, y, z), (x1 - rail, y, z), 0.022, 0.018, 0.005, ends=(False, False))
+    w.window_glass(x0 + rail, x1 - rail, z0 + rail, z1 - rail, y)
+
+
+def head(w, x, z, wide, kind):
+    """What carries the wall over an opening whose top is at z."""
+    a, b = x - wide / 2, x + wide / 2
+    if kind == "arch":
+        # Bricks on end, fanned, with a stone at the crown.
+        bm = w.part("masonry")
+        layer = bm.loops.layers.uv["Wall"]
+        count = int(wide / 0.085) | 1
+        for k in range(count):
+            t = (k + 0.5) / count * 2 - 1
+            at = Matrix.Translation((x + t * wide * 0.53, -0.012, z - 0.02 + 0.055 * (1 - t * t))) @ Matrix.Rotation(t * 0.32, 4, "Y")
+            first = len(bm.verts)
+            sweep(bm, bar_profile(0.074, 0.012 + 0.008 * w.rnd.random(), 0.004), (0, 0.012, 0), (0, 0.012, 0.25))
+            bm.verts.ensure_lookup_table()
+            shift = w.rnd.randrange(40)
+            for vert in bm.verts[first:]:
+                for corner in vert.link_loops:
+                    # Laid lengthwise along the wall's brick pattern, in the middle of one brick.
+                    corner[layer].uv = (0.236 * shift + 0.02 + vert.co.z * 0.78, 0.0745 * 1.5 + vert.co.x * 0.8)
+                vert.co = at @ vert.co
+        if count > 5:
+            bar(w.part("stone"), (x, 0, z - 0.015), (x, 0, z + 0.3), 0.13, 0.05, 0.012)
+        return
+    bm = w.part("stone")
+    if kind == "hood":
+        sweep(bm, [(0, 0.2), (0.03, 0.2), (0.035, 0.0), (0, 0.0)], (a - 0.12, 0, z), (b + 0.12, 0, z))
+        sweep(bm, [(0, 0.34), (0.13, 0.325), (0.145, 0.315), (0.145, 0.29), (0.12, 0.275), (0.085, 0.262), (0.06, 0.235), (0.045, 0.2), (0, 0.2)], (a - 0.17, 0, z), (b + 0.17, 0, z))
+        for side in (a - 0.07, b + 0.07):
+            corbel(bm, side, z + 0.2, 0.09, 0.09, 0.24)
+    else:
+        sweep(bm, [(0, 0.23), (0.018, 0.23), (0.028, 0.22), (0.028, 0.012), (0.02, 0.002), (-REVEAL + 0.03, 0.0)], (a - 0.14, 0, z), (b + 0.14, 0, z))
+
+
+def corbel(bm, x, top, wide, deep, tall):
+    """A bracket that curls back into the wall beneath a ledge."""
+    line = [(0, 0), (deep, 0), (deep, -tall * 0.12)]
+    for k in range(1, 7):
+        t = k / 6
+        line.append((deep * (0.95 - 0.7 * t + 0.16 * math.sin(t * math.pi * 2)), -tall * (0.12 + 0.88 * t)))
+    line.append((0, -tall))
+    half = wide / 2
+    layer = _uv(bm)
+    sides = [[bm.verts.new((x + s * half, -o, top + u)) for o, u in line] for s in (-1, 1)]
+    down = 0.0
+    for k in range(1, len(line) - 1):
+        step = math.hypot(line[k + 1][0] - line[k][0], line[k + 1][1] - line[k][1])
+        face = bm.faces.new([sides[0][k], sides[0][k + 1], sides[1][k + 1], sides[1][k]])
+        for corner, uv in zip(face.loops, ((0, down), (0, down + step), (wide, down + step), (wide, down))):
+            corner[layer].uv = uv
+        down += step
+    for ring, flip in ((sides[0], False), (sides[1], True)):
+        face = bm.faces.new(ring if not flip else list(reversed(ring)))
+        for corner in face.loops:
+            corner[layer].uv = (-corner.vert.co.y, corner.vert.co.z)
+
+
+def window(w, x, z, wide=1.08, tall=1.78, *, top="flat", panes=(2, 1), material="sash_dark", glow=None, near=True):
+    """A sash window in a stone-silled opening, with someone's room behind it. x is its middle, z its sill."""
+    rnd = w.rnd
+    x0, x1, z1 = x - wide / 2, x + wide / 2, z + tall
+    w.cut(x0, x1, z, z1)
+    head(w, x, z1, wide, top)
+    # The sill slopes to shed rain, and has a drip under its lip.
+    sweep(w.part("stone"), [(-REVEAL + 0.02, 0.012), (0.075, -0.018), (0.085, -0.028), (0.085, -0.1), (0.07, -0.108), (0.06, -0.1), (0, -0.1)], (x0 - 0.09, 0, z), (x1 + 0.09, 0, z))
+    bm = w.part(material)
+    y = REVEAL
+    loop(bm, x0, x1, z, z1, y, [(0.0, 0.07), (0.042, 0.07), (0.052, 0.058), (0.052, -0.04)])
+    a, b, low, high = x0 + 0.05, x1 - 0.05, z + 0.03, z1 - 0.05
+    middle = (low + high) / 2
+    lift = rnd.choice((0, 0, 0, 0, 0.12, 0.3, 0.5)) if near else 0
+    sash(w, material, a, b, middle - 0.02, high, y - 0.03, panes)
+    sash(w, material, a, b, low + lift, middle + 0.03 + lift, y + 0.012, panes)
+
+    lit = rnd.random() < 0.42 if glow is None else glow > 0
+    glow = (rnd.uniform(0.9, 2.1) if lit else 0.012) if glow is None else glow
+    deep = rnd.uniform(1.6, 2.6)
+    lamp = (x + rnd.uniform(-0.4, 0.4), y + deep * 0.5, z1 - 0.28)
+    at = w.lamp_at(*lamp)
+    back = y + 0.05
+    room(w, max(0.1, x0 - 0.42), min(w.wide - 0.1, x1 + 0.42), z - 0.1, z1 + 0.35, back, deep, rnd.choice(WALLPAPERS), glow, at)
+    if lit and rnd.random() < 0.7:
+        pendant(w, *lamp, 0.55, glow, at)
+    if lit and rnd.random() < 0.45:
+        inside_ = w.part("inside")
+        first = len(inside_.faces)
+        px, pz = x + rnd.uniform(-0.5, 0.3), z + rnd.uniform(0.5, 0.9)
+        crate(inside_, px, px + rnd.uniform(0.25, 0.5), pz, pz + rnd.uniform(0.3, 0.55), back + deep - 0.04, back + deep)
+        w.paint(first, rnd.choice(("#5a4030", "#3c4a42", "#8a6a3a")), glow, at)
+    if lit and near and rnd.random() < 0.2:
+        figure(w, x + rnd.uniform(-0.2, 0.2), y + 0.55, z - 0.85, rnd.uniform(1.62, 1.8), glow * 0.5, at, rnd.random() < 0.6)
+    cover = rnd.choices(("none", "drapes", "nets", "shade", "slats"), (0.8, 3, 2, 2.6, 1.2))[0]
+    cloth = rnd.choice(CLOTHS)
+    behind = min(glow, 1.4) * 0.42 if lit else 0.006
+    hang = back + 0.05
+    if cover == "drapes":
+        gather = rnd.uniform(0.2, 0.36)
+        drape(w, a - 0.03, a + wide * gather, z, z1, hang, cloth, behind, 3.5)
+        drape(w, b - wide * gather, b + 0.03, z, z1, hang, cloth, behind, 3.5)
+    elif cover == "nets":
+        drape(w, a - 0.03, b + 0.03, z, z + tall * rnd.uniform(0.5, 1.0), hang, "#d8ccb0", behind * 1.1, 7, 0.018)
+    elif cover == "shade":
+        drape(w, a, b, z1 - tall * rnd.choice((0.3, 0.45, 0.55, 0.9)), z1, hang - 0.02, rnd.choice(("#c8a868", "#b98f52", "#8a8a5a")), behind * 1.3, 1, 0.004)
+    elif cover == "slats" and near:
+        inside_ = w.part("inside")
+        first = len(inside_.faces)
+        bottom = z1 - tall * rnd.uniform(0.55, 1.0)
+        sz = z1
+        while sz > bottom:
+            quad(inside_, ((a, hang, sz - 0.036), (b, hang, sz - 0.036), (b, hang + 0.022, sz), (a, hang + 0.022, sz)))
+            sz -= 0.052
+        w.paint(first, "#c4ae84", behind * 1.2, at, 1.0)
+    if near and rnd.random() < 0.16:
+        flowerpot(w, x + rnd.uniform(-0.3, 0.3), -0.02, z)
+
+
+def flowerpot(w, x, y, z):
+    shapes.lathe(w.part("stone"), [(0.055, 0), (0.075, 0.13), (0.085, 0.13), (0.085, 0.155), (0.07, 0.155), (0.066, 0.135), (0.0, 0.135)], Matrix.Translation((x, y, z)), 14)
+    bm = w.part("sash_green")
+    for _ in range(9):
+        a, out, up = w.rnd.uniform(0, 6.3), w.rnd.uniform(0.05, 0.14), w.rnd.uniform(0.1, 0.3)
+        root = Vector((x, y, z + 0.13))
+        tip = root + Vector((math.cos(a) * out, math.sin(a) * out * 0.7, up))
+        side = Vector((-math.sin(a), math.cos(a), 0)) * 0.022
+        bend = root.lerp(tip, 0.6) + Vector((0, 0, 0.04))
+        quad(bm, (root - side * 0.3, root + side * 0.3, bend + side, bend - side))
+        quad(bm, (bend - side, bend + side, tip + side * 0.15, tip - side * 0.15))
+
+
+# ------------------------------------------------------------------- shopfronts
+@dataclass
+class Shop:
+    """What a shopfront is. `door` is how far along it the door stands, from 0 to 1."""
+
+    sign: str
+    front: str  # the woodwork's paint, one of make_materials
+    sells: str = "tins"
+    door: float = 0.5
+    glow: float = 1.2  # 0 when it is closed for the night
+    font: str = "Teko"
+    letters: str = "gold"
+    pane: str = ""  # gilt lettering on the glass
+    riser: str = "panels"
+    shutter: bool = False
+    awning: str = ""  # its canvas, one of make_materials
+
+
+SIGN = (3.12, 3.72)  # the sign board's foot and top
+HEAD = 2.98  # the top of the glass
+SILL = 0.6
+RECESS = 0.95
+DOOR = 1.02
+
+
+def shopfront(w, x0, x1, shop, text_mesh):
+    """A shop at the foot of the wall: pilasters, a sign over them, windows on a panelled
+    base, a door set back between them, and the shop inside."""
+    w.holes.append((x0, x1, 0, SIGN[1] + 0.02))
+    wood = w.part(shop.front)
+    for x, side in ((x0 + 0.14, -1), (x1 - 0.14, 1)):
+        pilaster(w, shop.front, x)
+        corbel(wood, x, SIGN[1] + 0.02, 0.17, 0.2, 0.52)
+    a, b = x0 + 0.28, x1 - 0.28
+    middle = a + 0.72 + (b - a - 1.44) * shop.door
+    d0, d1 = middle - DOOR / 2 - 0.1, middle + DOOR / 2 + 0.1
+    # A sliver of window beside the door would be too narrow to be one.
+    d0, d1 = (a if d0 - a < 0.5 else d0), (b if b - d1 < 0.5 else d1)
+    lamp = ((a + b) / 2, 1.4, 2.42)
+    at = w.lamp_at(*lamp)
+    # A head beam runs across under the sign.
+    sweep(wood, [(0, SIGN[0]), (0.05, SIGN[0]), (0.055, SIGN[0] - 0.02), (0.03, HEAD + 0.05), (0.03, HEAD), (-0.1, HEAD)], (a, 0, 0), (b, 0, 0), ends=(False, False))
+    if shop.shutter:
+        shutter(w, a, b, 0.02, HEAD + 0.02)
+    else:
+        for s0, s1 in ((a, d0), (d1, b)):
+            if s1 - s0 > 0.3:
+                display(w, s0, s1, shop, at, text_mesh)
+        doorway(w, d0, d1, shop, at, s0=d0 > a, s1=d1 < b)
+        interior(w, a, b, shop, lamp, at)
+        if shop.glow > 0.3:
+            w.light((middle, -0.12, 1.9), b - a, 2.2, 34 * shop.glow * (b - a) / 4)
+    signboard(w, x0, x1, shop, text_mesh)
+    if shop.awning:
+        awning(w, x0 + 0.1, x1 - 0.1, shop.awning)
+
+
+def pilaster(w, material, x):
+    bm = w.part(material)
+    half = 0.13
+    face = [(0, half), (0.085, half), (0.095, half - 0.01), (0.095, half - 0.035), (0.075, half - 0.05), (0.075, -half + 0.05), (0.095, -half + 0.035), (0.095, -half + 0.01), (0.085, -half), (0, -half)]
+    sweep(bm, face, (x, 0, 0.3), (x, 0, 2.82), ends=(False, False))
+    plinth = [(0, 0.34), (0.1, 0.33), (0.125, 0.3), (0.125, 0.0), (0, 0.0)]
+    crown = [(0, 3.12), (0.15, 3.12), (0.155, 3.1), (0.155, 3.05), (0.135, 3.02), (0.13, 2.95), (0.105, 2.9), (0.115, 2.88), (0.11, 2.84), (0.095, 2.82), (0, 2.82)]
+    for profile in (plinth, crown):
+        sweep(bm, profile, (x - 0.15, 0, 0), (x + 0.15, 0, 0))
+
+
+def display(w, x0, x1, shop, lamp, text_mesh):
+    """A window onto the street, with its goods on a stage behind the glass."""
+    rnd = w.rnd
+    wood = w.part(shop.front)
+    if shop.riser == "tile":
+        panel(w.part("tile"), x0, x1, 0.12, SILL - 0.05, 0.02)
+        sweep(wood, [(-0.02, 0.13), (0.03, 0.13), (0.035, 0.12), (0.035, 0.0), (0, 0.0)], (x0, 0, 0), (x1, 0, 0), ends=(False, False))
+    else:
+        count = max(1, round((x1 - x0) / 0.75))
+        for k in range(count):
+            p0, p1 = (x0 + (x1 - x0) * (k + t) / count for t in (0, 1))
+            loop(wood, p0, p1, 0.05, SILL - 0.05, 0.02, [(0.0, 0.0), (0.05, 0.0), (0.058, 0.022), (0.08, 0.022), (0.095, 0.006), (0.125, 0.006), (0.145, 0.018)])
+            panel(wood, p0 + 0.145, p1 - 0.145, 0.195, SILL - 0.195, 0.002)
+        sweep(wood, [(-0.02, 0.09), (0.02, 0.085), (0.026, 0.0), (0, 0.0)], (x0, 0, 0), (x1, 0, 0), ends=(False, False))
+    sweep(wood, [(-0.06, SILL + 0.012), (0.075, SILL - 0.004), (0.088, SILL - 0.016), (0.088, SILL - 0.04), (0.06, SILL - 0.055), (0, SILL - 0.06)], (x0, 0, 0), (x1, 0, 0), ends=(False, False))
+    y = 0.06
+    loop(wood, x0, x1, SILL, HEAD, y, [(0.0, 0.06), (0.035, 0.06), (0.05, 0.045), (0.05, -0.03)])
+    count = max(1, round((x1 - x0) / 1.25))
+    transom = 2.36
+    bar(wood, (x0 + 0.05, y, transom), (x1 - 0.05, y, transom), 0.07, 0.05, 0.012, ends=(False, False))
+    for k in range(count):
+        p0, p1 = (x0 + (x1 - x0) * (k + t) / count for t in (0, 1))
+        if k:
+            bar(wood, (p0, y, SILL + 0.05), (p0, y, HEAD - 0.05), 0.05, 0.045, 0.01, ends=(False, False))
+        w.window_glass(p0 + 0.03, p1 - 0.03, SILL + 0.04, transom - 0.03, y)
+        lights = max(2, round((p1 - p0) / 0.36))
+        for n in range(1, lights):
+            x = p0 + (p1 - p0) * n / lights
+            bar(wood, (x, y, transom + 0.03), (x, y, HEAD - 0.05), 0.024, 0.022, 0.006, ends=(False, False))
+        w.window_glass(p0 + 0.03, p1 - 0.03, transom + 0.03, HEAD - 0.04, y)
+    if shop.pane:
+        # Centered on one pane, so that no frame cuts through it.
+        pane = (x1 - x0) / count
+        middle = x0 + pane * (rnd.randrange(count) + 0.5)
+        word = text_mesh(shop.pane, "Teko", 0.23, fine=False)
+        fit = min(1.0, (pane - 0.24) / word.dimensions.x)
+        word.data.transform(Matrix.Translation((middle, y - 0.006, 2.05)) @ Matrix.Scale(fit, 4) @ word.matrix_world.to_3x3().to_4x4())
+        w.letters(word, "gold")
+    # The stage, and a low back to it.
+    stage = w.part("inside")
+    first = len(stage.faces)
+    quad(stage, ((x0, y + 0.02, SILL), (x1, y + 0.02, SILL), (x1, 0.8, SILL), (x0, 0.8, SILL)))
+    panel(stage, x0, x1, SILL, SILL + 0.36, 0.8)
+    w.paint(first, "#7a5c3a", shop.glow, lamp)
+    goods(w, shop.sells, x0 + 0.08, x1 - 0.08, SILL, 0.34, shop.glow * 1.5, lamp)
+    goods(w, shop.sells, x0 + 0.05, x1 - 0.05, SILL + 0.16, 0.62, shop.glow * 1.3, lamp)
+    first = len(stage.faces)
+    crate(stage, x0 + 0.03, x1 - 0.03, SILL, SILL + 0.16, 0.52, 0.74)
+    w.paint(first, "#94734a", shop.glow, lamp)
+    if rnd.random() < 0.6:
+        # A card stood in the window.
+        first = len(stage.faces)
+        cx, cz = rnd.uniform(x0 + 0.3, x1 - 0.4), SILL + 0.02
+        quad(stage, ((cx, 0.16, cz), (cx + 0.24, 0.16, cz), (cx + 0.24, 0.22, cz + 0.32), (cx, 0.22, cz + 0.32)))
+        w.paint(first, "#d8c79c", max(shop.glow, 0.1) * 1.4, lamp)
+
+
+def doorway(w, x0, x1, shop, lamp, s0, s1):
+    """The door, back from the street between the windows' returns."""
+    wood = w.part(shop.front)
+    y = RECESS
+    for x, side, glazed in ((x0, 1, s0), (x1, -1, s1)):
+        if not glazed:
+            corners = ((x, 0, 0), (x, y, 0), (x, y, HEAD), (x, 0, HEAD))
+            quad(wood, corners if side > 0 else [corners[k] for k in (1, 0, 3, 2)])
+            continue
+        # The window turns the corner on a post, over the same base.
+        corners = ((x, 0.02, 0), (x, y, 0), (x, y, SILL), (x, 0.02, SILL))
+        quad(wood, corners if side > 0 else [corners[k] for k in (1, 0, 3, 2)])
+        out = Vector((side, 0, 0))
+        for along, wide in ((0.035, 0.07), (y - 0.03, 0.06)):
+            bar(wood, (x, along, SILL), (x, along, HEAD), wide, 0.03, 0.008, out, ends=(False, False))
+        for z in (SILL + 0.03, 2.36, HEAD - 0.03):
+            ends = ((x, 0.05, z), (x, y, z))
+            bar(wood, *(ends if side > 0 else reversed(ends)), 0.06, 0.028, 0.008, out, ends=(False, False))
+        pane = ((x, 0.07, SILL + 0.06), (x, y - 0.05, SILL + 0.06), (x, y - 0.05, 2.33), (x, 0.07, 2.33))
+        quad(w.glass, pane if side > 0 else [pane[k] for k in (1, 0, 3, 2)])
+    quad(w.part("tile"), ((x0, 0, 0.01), (x1, 0, 0.01), (x1, y, 0.02), (x0, y, 0.02)))
+    quad(wood, ((x0, y, HEAD), (x1, y, HEAD), (x1, 0, HEAD), (x0, 0, HEAD)))
+    # The frame fills what the door leaves of the opening.
+    a, b = (x0 + x1 - DOOR) / 2, (x0 + x1 + DOOR) / 2
+    for p0, p1 in ((x0, a - 0.05), (b + 0.05, x1)):
+        if p1 - p0 > 0.01:
+            panel(wood, p0, p1, 0, HEAD, y)
+    loop(wood, a - 0.06, b + 0.06, 0.0, HEAD, y, [(0.0, 0.0), (0.0, 0.04), (0.05, 0.04), (0.06, 0.028), (0.06, -0.05)])
+    bar(wood, (a, y, 2.3), (b, y, 2.3), 0.08, 0.04, 0.01, ends=(False, False))
+    w.window_glass(a, b, 2.34, HEAD - 0.06, y + 0.02)
+    door(w, shop.front, a, b, 0.03, 2.26, y + 0.03, glazed=0.95)
+
+
+def door(w, material, x0, x1, z0, z1, y, glazed):
+    """A door with a panel below, glass from the height `glazed` up, and brass on it."""
+    wood = w.part(material)
+    low = z0 + glazed
+    step = [(0.0, 0.0), (0.0, 0.02), (0.1, 0.02), (0.112, 0.004), (0.112, -0.012)]
+    loop(wood, x0, x1, z0, low, y, step)
+    loop(wood, x0, x1, low, z1, y, step)
+    loop(wood, x0 + 0.11, x1 - 0.11, z0 + 0.11, low - 0.11, y - 0.004, [(0.0, 0.0), (0.06, 0.0), (0.09, 0.014), (0.13, 0.014)])
+    panel(wood, x0 + 0.24, x1 - 0.24, z0 + 0.24, low - 0.24, y - 0.018)
+    w.window_glass(x0 + 0.11, x1 - 0.11, low + 0.11, z1 - 0.11, y)
+    brass = w.part("gold")
+    panel(brass, x0 + 0.03, x1 - 0.03, z0 + 0.02, z0 + 0.09, y - 0.022)
+    hold = x1 - 0.055
+    bar(brass, (hold, y - 0.02, 0.92), (hold, y - 0.02, 1.2), 0.05, 0.006, 0.002)
+    shapes.lathe(brass, [(0.012, 0.0), (0.012, 0.03), (0.026, 0.04), (0.03, 0.054), (0.022, 0.068), (0.0, 0.072)], Matrix.Translation((hold, y - 0.026, 1.06)) @ shapes.FRONT, 14)
+
+
+def interior(w, x0, x1, shop, lamp, at):
+    """The shop itself: shelves of stock along its back wall, a counter, and its lamps."""
+    glow, rnd = shop.glow, w.rnd
+    deep = 3.0
+    room(w, x0 - 0.1, x1 + 0.1, 0.02, HEAD + 0.12, 0.12, deep, rnd.choice(WALLPAPERS), glow, at, floor=True)
+    bm = w.part("inside")
+    back = 0.12 + deep
+    for z in (0.95, 1.38, 1.8, 2.2):
+        first = len(bm.faces)
+        sweep(bm, [(0, 0.0), (0.26, 0.0), (0.26, -0.03), (0, -0.03)], (x0, back, z), (x1, back, z), ends=(False, False))
+        w.paint(first, "#6b4a2c", glow, at)
+        goods(w, shop.sells if rnd.random() < 0.6 else rnd.choice(("tins", "bottles", "boxes")), x0, x1, z, back - 0.15, glow, at, 6)
+    first = len(bm.faces)
+    c0 = x0 + (x1 - x0) * rnd.uniform(0.05, 0.2)
+    crate(bm, c0, c0 + (x1 - x0) * 0.62, 0.02, 1.0, 2.0, 2.5)
+    w.paint(first, "#5c3c24", glow, at)
+    count = max(1, round((x1 - x0) / 1.7))
+    for k in range(count):
+        pendant(w, x0 + (x1 - x0) * (k + 0.5) / count, lamp[1] + rnd.uniform(-0.2, 0.2), lamp[2], 0.7, glow, at)
+    if glow > 0:
+        figure(w, c0 + (x1 - x0) * rnd.uniform(0.15, 0.5), 2.72, 0.02, rnd.uniform(1.65, 1.8), glow, at, rnd.random() < 0.3)
+        if rnd.random() < 0.7:
+            figure(w, x0 + (x1 - x0) * rnd.uniform(0.2, 0.8), 1.5, 0.02, rnd.uniform(1.65, 1.82), glow * 0.7, at)
+
+
+def signboard(w, x0, x1, shop, text_mesh):
+    """The board over a shop, its raised lettering, and the ledge that keeps the rain off."""
+    wood = w.part(shop.front)
+    low, high = SIGN
+    a, b = x0 + 0.26, x1 - 0.26
+    panel(wood, a, b, low, high, -0.03)
+    loop(wood, a, b, low, high, -0.03, [(0.0, 0.0), (0.01, 0.03), (0.035, 0.03), (0.05, 0.012), (0.062, 0.016), (0.07, 0.0)])
+    ledge = [(0, 0.23), (0.27, 0.17), (0.29, 0.16), (0.29, 0.125), (0.26, 0.105), (0.245, 0.075), (0.2, 0.05), (0.12, 0.04), (0.11, 0.0), (0, 0.0)]
+    sweep(wood, ledge, (x0 - 0.05, 0, high), (x1 + 0.05, 0, high))
+    # Lead flashing dresses the ledge into the wall.
+    sweep(w.part("zinc"), [(0, 0.3), (0.012, 0.295), (0.012, 0.245), (0.285, 0.176), (0.297, 0.16), (0.297, 0.14)], (x0 - 0.06, 0, high), (x1 + 0.06, 0, high), ends=(False, False))
+    size = 0.5 if shop.font == "Teko" else 0.36
+    word = text_mesh(shop.sign, shop.font, size, extrude=0.012, bevel=0.003, fine=False)
+    wide = word.dimensions.x
+    fit = min(1.0, (b - a - 0.5) / wide)
+    word.data.transform(Matrix.Translation(((a + b) / 2, -0.044, (low + high) / 2)) @ Matrix.Diagonal((fit, 1, min(1, fit * 1.15), 1)) @ word.matrix_world.to_3x3().to_4x4())
+    w.letters(word, shop.letters)
+    if shop.glow > 0 and not shop.shutter:
+        # Swan-necked lamps lean out over the sign.
+        count = max(2, round((b - a) / 1.7))
+        for k in range(count):
+            x = a + (b - a) * (k + 0.5) / count
+            sign_lamp(w, x, high + 0.13)
+
+
+def sign_lamp(w, x, z, power=5, root=0.29):
+    """A swan-necked lamp that leans out from something `root` in front of the wall."""
+    bm = w.part("iron")
+    neck = [(x, -root - 0.42 * math.sin(t * math.pi * 0.62), z + 0.02 + 0.2 * math.sin(t * math.pi)) for t in (k / 9 for k in range(10))]
+    shapes.tube(bm, neck, 0.011, 7)
+    tip = Matrix.Translation(neck[-1]) @ Matrix.Rotation(-0.75, 4, "X")
+    shapes.lathe(bm, [(0.0, 0.03), (0.03, 0.025), (0.035, -0.01), (0.1, -0.075), (0.105, -0.075), (0.105, -0.082), (0.09, -0.07), (0.02, -0.02)], tip, 16)
+    inner = w.part("inside")
+    first = len(inner.faces)
+    shapes.lathe(inner, [(0.0, -0.085), (0.026, -0.075), (0.032, -0.05), (0.02, -0.025)], tip, 10)
+    w.paint(first, "#ffe0a8", 9.0, w.lamp_at(x, 0, z), 1.0)
+    w.light((x, neck[-1][1] + 0.03, neck[-1][2] - 0.1), 0, 0, power)
+
+
+def shutter(w, x0, x1, z0, z1):
+    """A roller shutter, pulled down for the night, with a dent where someone kicked it."""
+    bm = w.part("zinc")
+    count = int((z1 - z0) / 0.082)
+    line = []
+    for k in range(count):
+        z = z1 - k * 0.082
+        line += [(0.0, z), (0.012, z - 0.012), (0.018, z - 0.04), (0.012, z - 0.068)]
+    line.append((0.0, z1 - count * 0.082))
+    first = len(bm.verts)
+    n = 14
+    for k in range(n):
+        sweep(bm, line, (x0 + (x1 - x0) * k / n, 0.02, 0), (x0 + (x1 - x0) * (k + 1) / n, 0.02, 0), ends=(False, False))
+    bm.verts.ensure_lookup_table()
+    cx, cz = x0 + (x1 - x0) * w.rnd.uniform(0.3, 0.7), w.rnd.uniform(0.5, 0.9)
+    for vert in bm.verts[first:]:
+        away = math.hypot((vert.co.x - cx) / 0.42, (vert.co.z - cz) / 0.3)
+        vert.co.y += 0.05 * max(0.0, 1 - away * away) ** 2
+    bar(bm, (x0, 0.0, z0 + 0.03), (x1, 0.0, z0 + 0.03), 0.06, 0.035, 0.008, ends=(False, False))
+    for x in (x0, x1):
+        bar(bm, (x, 0.02, z0), (x, 0.02, z1), 0.07, 0.05, 0.008, ends=(False, False))
+
+
+# ------------------------------------------------------------- the rest of a wall
+def awning(w, x0, x1, material):
+    """A canvas awning on an iron frame: wet, sagging between its ribs, with a scalloped edge."""
+    top, front, out = (2.98, 2.18, 1.35)
+    ribs = max(2, round((x1 - x0) / 0.95))
+    across, down = ribs * 6, 6
+    cloth = w.part(material)
+    layer, stripes = _uv(cloth), cloth.loops.layers.uv.get("Stripes")
+    turn = w.rnd.uniform(0, 6)
+
+    def spot(i, j, under=0.0):
+        s, t = i / across, j / down
+        sag = (0.055 + 0.02 * math.sin(turn + 5 * s)) * math.sin(math.pi * (s * ribs % 1)) * math.sin(math.pi * min(1, t * 1.02))
+        return Vector((x0 + (x1 - x0) * s, -0.06 - (out - 0.06) * t, top + (front - top) * t - sag - under))
+
+    def hem(i, j, under=0.0):
+        # The edge hangs in scallops, one to a stripe, and stirs in the wind.
+        s = i / across
+        drop = 0.24 - 0.07 * abs(math.cos(math.pi * s * (x1 - x0) / 0.21)) ** 2
+        sway = 0.02 * math.sin(turn + 9 * s) * j
+        return spot(i, down, under) + Vector((0, -0.012 - sway + under, -drop * j))
+
+    slope = (out * out + (top - front) ** 2) ** 0.5
+    for place, rows, tall, first in ((spot, down, slope / down, 0.0), (hem, 1, 0.24, slope)):
+        fine = 1 if place is spot else 4
+        for under in (0.0, 0.012):
+            grid = [[cloth.verts.new(place(i / fine, j, under)) for i in range(across * fine + 1)] for j in range(rows + 1)]
+            for j in range(rows):
+                for i in range(across * fine):
+                    corners = [(i, j + 1), (i + 1, j + 1), (i + 1, j), (i, j)]
+                    face = cloth.faces.new([grid[b][a] for a, b in (corners if under == 0.0 else reversed(corners))])
+                    for corner, (a, b) in zip(face.loops, corners if under == 0.0 else reversed(corners)):
+                        along = (x1 - x0) * a / (across * fine)
+                        corner[layer].uv = (along + (20 if under else 0), first + b * tall)
+                        corner[stripes].uv = (along, first + b * tall)
+    iron = w.part("iron")
+    shapes.tube(iron, [(x0 - 0.02, -out, front), (x1 + 0.02, -out, front)], 0.018, 8)
+    bar(iron, (x0 - 0.05, 0, top + 0.03), (x1 + 0.05, 0, top + 0.03), 0.1, 0.1, 0.02)
+    for x in (x0, x1):
+        shapes.tube(iron, [(x, 0, front - 0.02), (x, -out, front - 0.01)], 0.014, 7)
+        shapes.tube(iron, [(x, -0.05, top), (x, -out, front)], 0.012, 6)
+
+
+def entrance(w, x, material, glow=0.9):
+    """The door to the rooms upstairs, up two steps, in a surround of cut stone."""
+    x0, x1, top = x - 0.62, x + 0.62, 2.85
+    w.cut(x0, x1, 0, top, 0.42)
+    stone = w.part("stone")
+    for side in (-1, 1):
+        px = x + side * 0.78
+        bar(stone, (px, 0, 0.0), (px, 0, 0.45), 0.36, 0.13, 0.015)
+        bar(stone, (px, 0, 0.45), (px, 0, top), 0.3, 0.09, 0.02, ends=(False, False))
+        corbel(stone, px, top + 0.34, 0.2, 0.24, 0.42)
+    sweep(stone, [(0, 0.34), (0.05, 0.34), (0.05, 0.02), (0.04, 0.0), (-0.1, 0.0)], (x0 - 0.02, 0, top), (x1 + 0.02, 0, top))
+    sweep(stone, [(0, 0.56), (0.34, 0.5), (0.36, 0.49), (0.36, 0.44), (0.32, 0.42), (0.3, 0.38), (0.26, 0.34), (0, 0.34)], (x - 1.05, 0, top), (x + 1.05, 0, top))
+    for k, (deep, z) in enumerate(((0.62, 0.16), (0.3, 0.32))):
+        sweep(stone, [(-0.42, z), (deep - 0.02, z - 0.006), (deep, z - 0.025), (deep, z - 0.16)], (x - 0.95 + k * 0.12, 0, 0), (x + 0.95 - k * 0.12, 0, 0))
+    y = 0.42
+    wood = w.part(material)
+    loop(wood, x0, x1, 0.32, top, y, [(0.0, 0.0), (0.0, 0.06), (0.06, 0.06), (0.075, 0.045), (0.075, -0.06)])
+    bar(wood, (x0 + 0.07, y, 2.44), (x1 - 0.07, y, 2.44), 0.08, 0.05, 0.012, ends=(False, False))
+    w.window_glass(x0 + 0.075, x1 - 0.075, 2.48, top - 0.075, y + 0.01)
+    door(w, material, x0 + 0.08, x1 - 0.08, 0.34, 2.4, y + 0.02, glazed=1.1)
+    lamp = (x, y + 1.0, 2.6)
+    at = w.lamp_at(*lamp)
+    room(w, x0 - 0.1, x1 + 0.1, 0.33, top + 0.1, y + 0.06, 2.2, "#8a6a42", glow, at)
+    if glow > 0:
+        pendant(w, *lamp, 0.4, glow, at)
+
+
+def ledge(w, z, kind="course"):
+    """Stone along the whole wall: a course between floors, or the cornice that crowns it."""
+    bm = w.part("stone")
+    if kind == "course":
+        sweep(bm, [(0, 0.2), (0.07, 0.185), (0.085, 0.17), (0.085, 0.12), (0.06, 0.095), (0.05, 0.05), (0.02, 0.035), (0.02, 0.0), (0, 0.0)], (-0.02, 0, z), (w.wide + 0.02, 0, z))
+        return
+    sweep(bm, [(0, 0.95), (0.52, 0.86), (0.545, 0.84), (0.545, 0.76), (0.51, 0.74), (0.49, 0.66), (0.43, 0.6), (0.34, 0.58), (0.33, 0.5), (0.16, 0.48), (0.14, 0.36), (0.08, 0.3), (0.06, 0.06), (0.03, 0.03), (0.03, 0.0), (0, 0.0)], (-0.04, 0, z), (w.wide + 0.04, 0, z))
+    count = max(2, round(w.wide / 0.98))
+    for k in range(count):
+        corbel(bm, (k + 0.5) * w.wide / count, z + 0.58, 0.16, 0.34, 0.5)
+    teeth = round(w.wide / 0.21)
+    for k in range(teeth):
+        x = (k + 0.5) * w.wide / teeth
+        bar(bm, (x, -0.08, z + 0.49), (x, -0.08, z + 0.37), 0.1, 0.075, 0.006, ends=(False, True))
+
+
+def quoins(w, top):
+    """Alternating blocks up the wall's corners."""
+    bm = w.part("stone")
+    z, k = GROUND_FLOOR + 0.12, 0
+    while z < top - 0.35:
+        long = 0.52 if k % 2 else 0.32
+        for x in (long / 2, w.wide - long / 2):
+            bar(bm, (x, 0, z + 0.012), (x, 0, z + 0.318), long, 0.035, 0.014)
+        z += 0.33
+        k += 1
+
+
+def downpipe(w, x, top):
+    """A rain pipe from the gutter to the ground, strapped to the wall and kicked out at its foot."""
+    bm = w.part("iron")
+    shapes.tube(bm, [(x, -0.09, top - 0.2), (x, -0.09, 0.3), (x, -0.1, 0.2), (x, -0.16, 0.1), (x, -0.24, 0.05)], 0.048, 10)
+    z = 0.7
+    while z < top - 0.6:
+        shapes.lathe(bm, [(0.05, 0.0), (0.06, 0.004), (0.06, 0.055), (0.05, 0.06)], Matrix.Translation((x, -0.09, z)), 12)
+        bar(bm, (x - 0.075, 0, z + 0.03), (x + 0.075, 0, z + 0.03), 0.03, 0.06, 0.004)
+        z += 1.62
+    shapes.molding(bm, [(0.06, 0.06, 0.015, top - 0.42), (0.13, 0.1, 0.02, top - 0.2), (0.14, 0.11, 0.02, top - 0.17), (0.14, 0.11, 0.02, top - 0.12)], 3)
+    for vert in bm.verts[-48:]:
+        vert.co.x += x
+        vert.co.y -= 0.09
+
+
+def fire_escape(w, x0, floors, long=3.4, deep=1.0):
+    """Slatted balconies at each floor, joined by steep stairs, with a drop ladder at the foot."""
+    bm = w.part("iron")
+    x1 = x0 + long
+    for f in range(floors):
+        z = GROUND_FLOOR + f * FLOOR + 0.06
+        for k in range(9):
+            y = -0.06 - (deep - 0.1) * k / 8
+            bar(bm, (x0, y, z), (x1, y, z), 0.045, 0.02, 0.003, Vector((0, 0, 1)))
+        for x in (x0, (x0 + x1) / 2, x1):
+            bar(bm, (x, 0, z), (x, -deep, z), 0.05, 0.05, 0.004, Vector((0, 0, -1)))
+            # Struts back to the wall.
+            shapes.tube(bm, [(x, -deep + 0.08, z - 0.04), (x, -deep * 0.55, z - 0.4), (x, -0.02, z - 0.78)], 0.014, 6)
+        for level, r in ((z + 0.98, 0.02), (z + 0.55, 0.011)):
+            shapes.tube(bm, [(x0, 0, level), (x0, -deep, level), (x1, -deep, level), (x1, 0, level)], r, 7)
+        count = int(long / 0.17)
+        for k in range(count + 1):
+            x = x0 + long * k / count
+            shapes.tube(bm, [(x, -deep, z), (x, -deep, z + 0.98)], 0.0085, 5)
+        for x in (x0, x1):
+            for k in range(1, 5):
+                shapes.tube(bm, [(x, -deep * k / 5, z), (x, -deep * k / 5, z + 0.98)], 0.0085, 5)
+        if f < floors - 1:
+            way = 1 if f % 2 else -1
+            foot, top = (x0 + x1) / 2 - way * 1.35, (x0 + x1) / 2 + way * 1.1
+            for y in (-0.22, -0.72):
+                a, b = Vector((foot, y, z + 0.02)), Vector((top, y, z + FLOOR))
+                side = (b - a).normalized().cross(Vector((0, 1, 0)))
+                bar(bm, a, b, 0.012, 0.12, 0.003, side if side.z > 0 else -side)
+                shapes.tube(bm, [a + Vector((0, 0, 0.85)), b + Vector((0, 0, 0.85))], 0.014, 6)
+            for k in range(1, 13):
+                p = Vector((foot, 0, z)).lerp(Vector((top, 0, z + FLOOR)), k / 13)
+                bar(bm, (p.x, -0.22, p.z), (p.x, -0.72, p.z), 0.15, 0.018, 0.003, Vector((0, 0, 1)))
+    z = GROUND_FLOOR + 0.06
+    for x in (x0 + 0.5, x0 + 0.92):
+        shapes.tube(bm, [(x, -deep * 0.5, z + 0.9), (x, -deep * 0.5, z - 1.7)], 0.016, 6)
+    for k in range(9):
+        shapes.tube(bm, [(x0 + 0.5, -deep * 0.5, z + 0.6 - k * 0.28), (x0 + 0.92, -deep * 0.5, z + 0.6 - k * 0.28)], 0.01, 5)
+
+
+# --------------------------------------------------------------- the buildings
+WALL_X = 11.0
+
+
+@dataclass
+class Front:
+    """One building along the plaza."""
+
+    start: float  # where it begins along the street, and how wide it is
+    wide: float
+    floors: int  # above the shops
+    seed: float  # its brick: see masonry()
+    shops: tuple = ()  # (from, to, Shop) along the wall, as seen from the street
+    door: float | None = None  # where the door upstairs is
+    paint: str = "front_black"  # the color of that door
+    windows: int = 4
+    size: tuple = (1.08, 1.78)
+    top: str = "flat"
+    panes: tuple = (2, 1)
+    sash: str = "sash_dark"
+    plaster: float = 0.0
+    corners: bool = False
+    set_back: float = 0.0
+    pipe: float | None = None
+    escape: float | None = None
+
+    @property
+    def tall(self):
+        return GROUND_FLOOR + self.floors * FLOOR + 1.0
+
+
+CIGARS = Shop("CIGARS & NEWS", "front_green", "tins", 0.5, 1.25, pane="TOBACCO")
+LOANS = Shop("LOANS", "front_black", "boxes", 0.85, 0.9, letters="letter", pane="WATCHES  JEWELRY", awning="canvas_red")
+CAFE = Shop("Night Owl Cafe", "front_red", "loaves", 0.12, 1.6, "Pacifico", "letter", riser="tile", pane="COFFEE  5¢", awning="canvas_red")
+HATS = Shop("HATTER", "front_blue", "hats", 0.5, 1.1, pane="FELTS & STRAWS", awning="canvas_blue")
+GROCER = Shop("GROCER", "front_green", "tins", 0.9, 1.2, letters="letter", riser="tile", pane="FRESH DAILY", awning="canvas_green")
+BAR = Shop("BAR & GRILL", "front_red", "bottles", 0.5, 1.0, pane="COLD BEER")
+BOOKS = Shop("BOOKS", "front_blue", "books", 0.15, 1.05, pane="BOUGHT & SOLD")
+DRUGS = Shop("DRUGS", "front_cream", "bottles", 0.5, 1.4, letters="gold", riser="tile", pane="PRESCRIPTIONS", awning="canvas_blue")
+BAKER = Shop("Bakery", "front_cream", "loaves", 0.85, 1.3, "Pacifico", "gold", pane="HOT ROLLS")
+TAILOR = Shop("TAILOR", "front_black", "boxes", 0.5, 0.0)
+SHUT = Shop("HARDWARE", "front_green", shutter=True, glow=0.0, letters="letter")
+CLOSED = Shop("PRINTING", "front_black", shutter=True, glow=0.0, letters="letter")
+STORES = Shop("SHIP STORES", "front_blue", "boxes", 0.5, 0.8, letters="letter")
+
+# What is painted high on the walls that stand over their neighbors.
+ADVERTISEMENTS = (
+    (("Halloran's", "Pacifico", 1.15), ("LAUNDRY SOAP", "Teko", 0.95)),
+    (("ROOMS", "Teko", 1.5), ("BY THE WEEK", "Teko", 0.85)),
+    (("Red Anchor", "Pacifico", 1.05), ("COAL & ICE", "Teko", 1.05)),
+)
+
+# The rows, from the near end to past the quay. A gap is a lane.
+LEFT = (
+    Front(-11.0, 7.0, 3, 0.55, ((0.3, 5.4, TAILOR),), 6.2, windows=3, top="arch"),
+    Front(-4.0, 6.6, 4, 0.9, ((0.2, 4.7, BOOKS),), 5.6, "front_blue", windows=3, top="hood", panes=(1, 1), sash="sash_cream", plaster=1.0, set_back=0.3),
+    Front(2.6, 9.4, 3, 0.12, ((0.3, 4.6, CIGARS), (6.0, 9.2, LOANS)), 5.3, "front_green", windows=4, corners=True, escape=0.9, pipe=0.12),
+    Front(16.0, 8.4, 2, 0.33, ((1.9, 8.2, GROCER),), 0.95, windows=4, top="arch", panes=(3, 2), size=(1.2, 1.8), pipe=8.28),
+    Front(24.4, 7.4, 3, 0.7, ((0.2, 5.2, SHUT),), 6.3, windows=3, escape=0.3, panes=(1, 1)),
+    Front(31.8, 6.0, 2, 0.95, ((0.3, 5.7, DRUGS),), windows=3, top="hood", sash="sash_cream", plaster=1.0, set_back=0.3),
+    Front(37.8, 9.2, 3, 0.45, windows=4, top="arch", panes=(3, 2), size=(1.3, 1.8)),
+)
+RIGHT = (
+    Front(-11.0, 6.6, 3, 0.2, ((0.3, 5.0, CLOSED),), 5.9, windows=3),
+    Front(-4.4, 6.8, 2, 0.62, ((1.8, 6.6, BAKER),), 0.95, "front_red", windows=3, top="arch", panes=(3, 2)),
+    Front(2.4, 7.0, 3, 0.05, ((0.2, 6.8, BAR),), windows=3, top="hood", corners=True, size=(1.2, 1.85), panes=(1, 1), sash="sash_green", pipe=6.88),
+    Front(9.4, 5.6, 4, 0.82, ((0.2, 4.0, HATS),), 4.85, "front_green", windows=2, size=(1.3, 1.8), plaster=1.0, escape=0.3),
+    Front(19.0, 7.6, 2, 0.38, ((0.2, 7.4, CAFE),), windows=4, top="flat", sash="sash_cream", set_back=0.3, pipe=7.5),
+    Front(26.6, 7.2, 3, 0.15, ((1.9, 7.0, STORES),), 1.0, "front_blue", windows=3, top="arch"),
+    Front(33.8, 6.4, 2, 0.75, windows=3, top="flat", panes=(3, 2), size=(1.3, 1.9)),
+    Front(40.2, 6.8, 3, 0.5, windows=3, top="hood"),
+)
+
+
+RECORDS = Shop("RECORDS", "front_blue", "books", 0.85, 1.0, pane="NEEDLES")
+AUTOMAT = Shop("Automat", "front_cream", "loaves", 0.5, 1.5, "Pacifico", "gold", riser="tile", pane="OPEN ALL NIGHT")
+BARBER = Shop("BARBER", "front_red", "bottles", 0.15, 1.1, letters="letter", pane="SHAVE 15¢")
+# The row that closes the near end. It starts at the right side's corner.
+NEAR = (
+    Front(0.0, 7.8, 3, 0.28, ((1.2, 6.0, RECORDS),), 7.0, windows=3, corners=True),
+    Front(7.8, 8.4, 4, 0.66, ((0.3, 8.1, AUTOMAT),), windows=4, top="hood", panes=(1, 1), sash="sash_cream", plaster=1.0, size=(1.1, 1.9)),
+    Front(16.2, 7.8, 3, 0.08, ((1.9, 6.9, BARBER),), 1.0, "front_green", windows=3, top="arch", panes=(3, 2), size=(1.25, 1.8), pipe=0.14),
+)
+
+
+def stand(x, y, turn):
+    """Stands a wall's foot at (x, y). It faces the near end, turned by so many degrees."""
+    return Matrix.Translation((x, y, M.WALK_TOP)) @ Matrix.Rotation(math.radians(turn), 4, "Z")
+
+
+def clear(at):
+    """Whether a window can go here: the railway runs into the walls at its own height."""
+    x, y, z = at
+    return not (abs(x) < WALL_X + 1 and 27.4 < y < 32.6 and 6.0 < z < 12.4)
+
+
+def put_up(name, at, front, mats, bake, text_mesh, sharp=1.0, near=True):
+    """Builds one building's front. Returns the lights its shops throw into the street."""
+    w = Wall(name, at, front.wide, front.tall, mats, bake, front.seed, plaster=front.plaster, sharp=sharp)
+    for a, b, shop in front.shops:
+        shopfront(w, a, b, shop, text_mesh)
+    if front.door is not None:
+        entrance(w, front.door, front.paint)
+    wide, tall = front.size
+    step = front.wide / front.windows
+    # Without shops, the ground floor has windows like the rest.
+    levels = [GROUND_FLOOR + f * FLOOR + 0.78 for f in range(front.floors)] + ([] if front.shops else [1.0])
+    for z in levels:
+        for k in range(front.windows):
+            x = (k + 0.5) * step
+            if clear(at @ Vector((x, 0, z + tall / 2))):
+                window(w, x, z, wide, tall, top=front.top, panes=front.panes if near else (1, 1), material=front.sash, near=near)
+    ledge(w, GROUND_FLOOR)
+    ledge(w, front.tall - 0.95, "cornice" if near else "course")
+    if front.corners:
+        quoins(w, front.tall - 0.95)
+    if front.pipe is not None:
+        downpipe(w, front.pipe, front.tall - 0.9)
+    if front.escape is not None:
+        fire_escape(w, front.escape, front.floors)
+    w.skin()
+    w.finish()
+    return w.lights
+
+
+def blank(name, at, wide, front, mats, bake, sharp, from_street):
+    """A side wall on a lane: bare brick with a few windows, a lamp, and nothing to
+    sell. Its windows keep clear of the rooms behind the building's front. Returns its lights."""
+    w = Wall(name, at, wide, front.tall, mats, bake, front.seed, plaster=front.plaster, sharp=sharp)
+    for f in range(front.floors):
+        for x in (4.0, 6.0, 8.0):
+            if w.rnd.random() < 0.8:
+                window(w, x if from_street else wide - x, GROUND_FLOOR + f * FLOOR + 0.78, 1.0, 1.6, near=False)
+    sweep(w.part("stone"), [(0, 0.3), (0.1, 0.28), (0.12, 0.26), (0.12, 0.1), (0.08, 0.08), (0.06, 0.0), (0, 0.0)], (0, 0, front.tall - 0.3), (wide, 0, front.tall - 0.3))
+    downpipe(w, 0.4 if from_street else wide - 0.4, front.tall - 0.3)
+    sign_lamp(w, 5.0 if from_street else wide - 5.0, 3.3, 45, 0.0)
+    w.skin()
+    w.finish()
+    return w.lights
+
+
+def face_at(side, y):
+    """How far from the street's middle the wall on one side stands at y."""
+    for front in LEFT if side < 0 else RIGHT:
+        if front.start <= y < front.start + front.wide:
+            return WALL_X + front.set_back
+    return WALL_X
+
+
+def row(side, mats, text_mesh):
+    """One side of the plaza."""
+    bake, fronts = ("Left", LEFT) if side < 0 else ("Right", RIGHT)
+    lights = []
+    for k, front in enumerate(fronts):
+        x = side * face_at(side, front.start)
+        end = front.start + front.wide
+        # What stands past the quay is seen from farther off, and at a slant.
+        sharp = min(1.0, max(0.45, 1.25 - 0.02 * abs((front.start + end) / 2 - 14)))
+        lights += put_up(f"{bake}{k}", stand(x, front.start if side < 0 else end, -90 * side), front, mats, bake, text_mesh, sharp)
+        for y, turn in ((front.start, 0), (end, 180)):
+            beside = next((f for f in fronts if abs((f.start + f.wide if turn == 0 else f.start) - y) < 0.01), None)
+            if -10 < y < 46:
+                lights += flank(f"{bake}{k}{'Near' if turn == 0 else 'Far'}", side, x, y, turn, front, beside, mats, bake, k, text_mesh)
+    return lights
+
+
+def flank(name, side, x, y, turn, front, beside, mats, bake, k, text_mesh):
+    """A building's side: all of it beside a lane, or else what stands clear of its neighbor."""
+    deep = 9.0
+    # A wall that faces the near end runs toward +x, and one that faces the quay runs back.
+    from_street = (side > 0) == (turn == 0)
+    at = stand(x if from_street else x + side * deep, y, turn)
+    if beside is None:
+        return blank(name, at, deep, front, mats, bake, 0.6, from_street)
+    low = min(front.tall, beside.tall)
+    w = Wall(name, at, deep, front.tall, mats, bake, front.seed, plaster=front.plaster, sharp=0.5)
+    if front.tall - low > 0.3:
+        w.skin(low=low - 0.1)
+    if front.tall - low > 3.0 and not front.plaster:
+        middle = 3.6 if from_street else deep - 3.6
+        for (text, font, size), up in zip(ADVERTISEMENTS[k % len(ADVERTISEMENTS)], (2.0, 0.75)):
+            w.advertise(text, font, middle, low + up, size, text_mesh)
+    if front.set_back < beside.set_back:
+        # The strip that stands forward of its neighbor.
+        w.holes.append((0.31, deep, 0.0, low) if from_street else (0.0, deep - 0.31, 0.0, low))
+        w.tall = low
+        w.skin()
+    w.finish()
+    return []
+
+
+def buildings(mats, text_mesh):
+    """Everything that walls the plaza in. Returns the shops' lights: for each, a place,
+    a turn, a width and height, or 0 for a bare bulb, and a power."""
+    lights = row(-1, mats, text_mesh) + row(1, mats, text_mesh)
+    for k, front in enumerate(NEAR):
+        lights += put_up(f"Near{k}", stand(12.0 - front.start, -9.0, 180), front, mats, "Back", text_mesh)
+    # The middle one's sides show above its neighbors.
+    middle, low = NEAR[1], NEAR[0].tall
+    for at in (stand(12.0 - middle.start, -18.0, 90), stand(12.0 - middle.start - middle.wide, -9.0, -90)):
+        w = Wall("NearSide", at, 9.0, middle.tall, mats, "Back", middle.seed, plaster=middle.plaster, sharp=0.4)
+        w.skin(low=low - 0.1)
+        w.finish()
+    for side, start, seed in ((-1, 10.0, 0.42), (1, 13.0, 0.88)):
+        # The walls that close the lanes.
+        front = Front(start, 8.0, 3, seed, windows=3)
+        put_up(f"LaneEnd{side}", stand(side * 21.0, start if side < 0 else start + 8.0, -90 * side), front, mats, "Left" if side < 0 else "Right", text_mesh, 0.5, near=False)
+    return lights
+
+
+def far_bank(y, mats, text_mesh):
+    """The terrace of warehouses and walk-ups across the canal, seen no closer than from the quay."""
+    rnd = random.Random(77)
+    x, k = -58.0, 0
+    while x < 58:
+        windows = rnd.choice((3, 4, 5))
+        front = Front(0, windows * rnd.uniform(2.1, 2.5), rnd.choice((1, 2, 2, 3, 3, 4)), rnd.random(), windows=windows, top=rnd.choice(("flat", "arch", "flat")), size=rnd.choice(((1.08, 1.78), (1.3, 1.9))), plaster=float(rnd.random() < 0.25), sash=rnd.choice(("sash_dark", "sash_cream")))
+        put_up(f"Bank{k}", stand(x, y, 0), front, mats, "Bank", text_mesh, near=False)
+        x += front.wide
+        k += 1

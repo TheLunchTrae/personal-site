@@ -44,6 +44,8 @@ def join_atlas(name):
     objs = [o for o in bpy.data.objects if o.type == "MESH" and o.get("bake") == name]
     if not objs:
         sys.exit(f"No mesh is tagged for the atlas {name}.")
+    if len({o.get("laid_out") for o in objs}) > 1:
+        sys.exit(f"Give every mesh of the atlas {name} the same laid_out: {[o.name for o in objs if 'laid_out' not in o]} have none.")
     select_only(objs)
     if len(objs) > 1:
         bpy.ops.object.join()

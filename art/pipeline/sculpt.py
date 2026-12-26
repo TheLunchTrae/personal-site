@@ -42,21 +42,30 @@ def noise(points, size, octaves=1, seed=0, gain=0.5):
     return total / height
 
 
-def image_noise(pixels, cells, octaves=1, seed=0, gain=0.5):
-    """A square image of smooth noise, about -1 to 1, with `cells` features across."""
-    total = np.zeros((pixels, pixels), dtype=np.float32)
+def grid_noise(across, up, size, octaves=1, seed=0, gain=0.5):
+    """The same kind of noise on a grid, given where its columns and rows are, as an
+    image of (rows, columns). Grids that overlap agree where they do. Features finer
+    than two steps of the grid are left out."""
+    finest = 2 * max(np.ptp(across) / len(across), np.ptp(up) / len(up))
+    total = np.zeros((len(up), len(across)), dtype=np.float32)
     weight, height = 1.0, 0.0
     for octave in range(octaves):
-        n = min(int(cells * 2**octave), pixels // 2)
-        rng = np.random.default_rng(seed * 101 + octave)
-        lattice = rng.random((n + 1, n + 1), dtype=np.float32) * 2 - 1
-        at = (np.arange(pixels) + 0.5) * n / pixels
-        cell = np.floor(at).astype(int)
-        t = (at - cell).astype(np.float32)
-        t = t * t * t * (t * (t * 6 - 15) + 10)
+        step = max(size / 2**octave, finest)
+        cells, shares = [], []
+        for at in (across, up):
+            place = np.asarray(at, dtype=np.float64) / step + 31.7 * octave
+            cell = np.floor(place).astype(np.int64)
+            t = (place - cell).astype(np.float32)
+            cells.append(cell)
+            shares.append(t * t * t * (t * (t * 6 - 15) + 10))
+        low = [cell.min() for cell in cells]
+        i = np.arange(low[0], cells[0].max() + 2)[None, :]
+        j = np.arange(low[1], cells[1].max() + 2)[:, None]
+        lattice = _hash(i, j, 0, seed * 101 + octave) * 2 - 1
+        (column, row), (tx, ty) = [cell - start for cell, start in zip(cells, low)], shares
         # Between lattice points along one axis, then the other.
-        rows = lattice[cell] * (1 - t)[:, None] + lattice[cell + 1] * t[:, None]
-        total += weight * (rows[:, cell] * (1 - t) + rows[:, cell + 1] * t)
+        rows = lattice[row] * (1 - ty)[:, None] + lattice[row + 1] * ty[:, None]
+        total += weight * (rows[:, column] * (1 - tx) + rows[:, column + 1] * tx)
         height += weight
         weight *= gain
     return total / height
@@ -202,13 +211,17 @@ def thin(obj, share):
     apply_modifier(obj, "DECIMATE", ratio=share)
 
 
-def image(name, pixels, data=True):
-    """A float image from an array of (rows from the bottom, columns, 3 channels), packed in the .blend."""
+def image(name, pixels, holds):
+    """An image from an array of (rows from the bottom, columns, 3 channels), packed in the
+    .blend. It `holds` "colors", "numbers" from 0 to 1, or "vectors", which alone need
+    more than 8 bits, and take four times the memory of the rest."""
     h, w = pixels.shape[:2]
-    img = bpy.data.images.new(name, w, h, float_buffer=True, alpha=False)
-    if data:
-        img.colorspace_settings.name = "Non-Color"
+    img = bpy.data.images.new(name, w, h, float_buffer=holds == "vectors", alpha=False)
     full = np.ones((h, w, 4), dtype=np.float32)
+    if holds == "colors":
+        pixels = np.where(pixels <= 0.0031308, pixels * 12.92, 1.055 * np.maximum(pixels, 0.0031308) ** (1 / 2.4) - 0.055)
+    else:
+        img.colorspace_settings.name = "Non-Color"
     full[..., :3] = pixels
     img.pixels.foreach_set(full.ravel())
     img.update()

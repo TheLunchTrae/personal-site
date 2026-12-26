@@ -40,11 +40,22 @@ lowest roofline.
 
 The neon tubes, the machine's globe and eyes, and the glass of the street lamps
 and the truck's headlamps are drawn live rather than baked, so they can glow and
-bloom. The corner around the machine reflects `environment.webp`, a panorama
+bloom. The windows' glass is live too, so that it mirrors the street over the
+baked rooms behind it. The corner around the machine reflects `environment.webp`, a panorama
 from its spot, and each page's neon brightens when it is chosen.
 
-The corner is modeled to be seen from close by, each part in its own file:
-`gumball_machine.py`, `pillar.py` with its `handbills.py`, and `cobbles.py`.
+`build.py` puts the street together from parts that each have their own file:
+
+| Files                                              | What they model                                               |
+| -------------------------------------------------- | ------------------------------------------------------------- |
+| `gumball_machine.py`, `pillar.py`, `handbills.py`  | The machine, the pillar beside it, and the bills pasted on it |
+| `ground.py`, `litter.py`                           | The cobbles, curbs, and puddles, and what lies on them        |
+| `facades.py`                                       | The buildings, with a list of their shops, windows, and paint |
+| `truck.py`, `cart.py`, `booth.py`, `furniture.py`  | The vehicles, the phone booth, the lamp posts, and the rest   |
+| `railway.py`, `train.py`, `quay.py`, `worm.py`     | The viaduct, its train, the canal, and the worm               |
+| `overhead.py`                                      | The lane's gate, the pennants, the wires, and the sign boxes  |
+| `shapes.py`, `ironwork.py`, `props.py`, `goods.py` | The shapes they share                                         |
+| `materials.py`, `prop_materials.py`                | The materials they share                                      |
 
 ## Graphics presets
 

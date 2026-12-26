@@ -6,7 +6,7 @@ No page mounts these scenes yet. `mise run screenshot` draws them; see
 | Path                          | What it is                                                                       |
 | ----------------------------- | -------------------------------------------------------------------------------- |
 | `src/scenes/call-of-duty/`    | The noir street with its gumball menu, and its graphics presets                  |
-| `src/scenes/baked-surface.ts` | The material for baked meshes, with live reflections and haze                    |
+| `src/scenes/baked-surface.ts` | The materials for baked meshes and window glass, with live reflections and haze  |
 | `src/scenes/stops.ts`         | The places a scene can stop at: home and story                                   |
 | `art/noir-street/`            | The Blender scripts that model the street; its README says what must match       |
 | `public/scenes/noir-street/`  | The baked street: models in three sizes, panoramas, and the stills shown at load |
@@ -19,6 +19,6 @@ A page that mounts the street supplies two fonts: `scene-kit.ts` reads a title
 and a typewriter font from `--font-call-of-duty-title` and
 `--font-call-of-duty-type`. Without them, its labels use the system face.
 
-The street holds up from anywhere between its buildings, and the corner around
-the gumball machine from close by. The cameras in `art/noir-street/scene.json`
-cover both.
+The street holds up from close by anywhere between its buildings, and best around
+the gumball machine, which has the finest textures. The cameras in
+`art/noir-street/scene.json` cover both.

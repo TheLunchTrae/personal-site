@@ -7,12 +7,7 @@ from nodes import Tree, rgba
 
 GROUND_FLOOR = 4.0
 FLOOR = 3.2
-BAY = 2.2
 WALK_TOP = 0.15
-# The painted ring on the plaza: center (x, y) and outer radius, in meters.
-RING = (3.2, 13.5, 3.4)
-# The plaza's puddles: the scale of the noise that shapes them, and the level it floods at.
-PLAZA_PUDDLES = (0.2, 0.52)
 # The direction of the glow behind the skyline.
 SKY_GLOW = (0.02, 0.95, 0.31)
 
@@ -26,56 +21,6 @@ def _puddles(t, pos, scale=0.22, level=0.5):
     """A 0..1 puddle mask from low-frequency noise; 1 means standing water."""
     n = t.noise(pos, scale, detail=3.0, roughness=0.55)
     return t.ramp(n.outputs["Fac"], [(level, (0, 0, 0, 1)), (level + 0.06, (1, 1, 1, 1))])
-
-
-def plaza():
-    """Wet cobblestones with puddles, grime, and a faded painted ring."""
-    mat, t = _new("Plaza")
-    geo = t.node("ShaderNodeNewGeometry")
-    pos = geo.outputs["Position"]
-    p = t.separate(pos)
-    # Cobbles laid in rows: stretch the cells along x so they read as setts.
-    sett = t.combine(t.mul(p[0], 0.75), p[1], 0.0)
-    vor = t.node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE", inputs={"Scale": 7.5, "Randomness": 0.7})
-    t.set(vor, "Vector", sett)
-    vcol = t.node("ShaderNodeTexVoronoi", feature="F1", inputs={"Scale": 7.5, "Randomness": 0.7})
-    t.set(vcol, "Vector", sett)
-    gap = t.ramp(vor.outputs["Distance"], [(0.03, (0, 0, 0, 1)), (0.12, (1, 1, 1, 1))])
-    stone_var = t.ramp(
-        vcol.outputs["Color"],
-        [(0.0, rgba("#211d1c")), (0.45, rgba("#2c2724")), (0.8, rgba("#3a322c")), (1.0, rgba("#26211f"))],
-    )
-    grime = t.noise(pos, 1.3, detail=7.0)
-    stone = t.mix_color(t.mul(grime.outputs["Fac"], 0.45), stone_var, rgba("#120f0e"))
-    base = t.mix_color(gap, rgba("#0a0807"), stone)
-
-    # The painted ring: two circles and short ticks, worn by traffic.
-    dx = t.sub(p[0], RING[0])
-    dy = t.sub(p[1], RING[1])
-    dist = t.math("SQRT", t.add(t.mul(dx, dx), t.mul(dy, dy)))
-    angle = t.math("ARCTAN2", dy, dx)
-    outer = t.band(dist, RING[2] - 0.22, RING[2])
-    inner = t.band(dist, RING[2] - 0.95, RING[2] - 0.85)
-    ticks = t.mul(t.band(dist, RING[2] - 0.8, RING[2] - 0.3), t.lt(t.fract(t.mul(angle, 12 / 6.28318)), 0.06))
-    wear = t.noise(pos, 3.5, detail=5.0)
-    paint = t.mul(t.math("MINIMUM", t.add(t.add(outer, inner), ticks), 1.0), t.gt(wear.outputs["Fac"], 0.42))
-    paint = t.mul(paint, t.math("POWER", gap, 2.0))
-    base = t.mix_color(t.mul(paint, 0.85), base, rgba("#4a0f0b"))
-
-    puddle = _puddles(t, pos, *PLAZA_PUDDLES)
-    color = t.mix_color(t.mul(puddle, 0.85), base, rgba("#060505"))
-    rough = t.mix_float(puddle, t.mix_float(gap, 0.6, 0.24), 0.012)
-    bump = t.node("ShaderNodeBump", inputs={"Strength": 0.3, "Distance": 0.02})
-    t.set(bump, "Height", gap)
-    flat = t.node("ShaderNodeNewGeometry")
-    normal = t.node("ShaderNodeMix", data_type="VECTOR")
-    t.set(normal, 0, puddle)
-    t.set(normal, 4, bump.outputs["Normal"])
-    t.set(normal, 5, flat.outputs["Normal"])
-    bsdf = t.principled(**{"Base Color": color, "Roughness": rough, "Specular IOR Level": 0.65})
-    t.set(bsdf, "Normal", normal.outputs[1])
-    t.output(bsdf.outputs[0])
-    return mat
 
 
 def sidewalk():
@@ -110,6 +55,230 @@ def sidewalk():
     return mat
 
 
+def _attribute(t, name, output="Fac"):
+    return t.node("ShaderNodeAttribute", attribute_name=name, attribute_type="GEOMETRY").outputs[output]
+
+
+def _step(t, value, low, high):
+    """0 at low, 1 at high, and smooth between; either may be the greater."""
+    return t.node("ShaderNodeMapRange", interpolation_type="SMOOTHSTEP", inputs={"Value": value, "From Min": low, "From Max": high}).outputs["Result"]
+
+
+def _shelter(t, distance, samples=4):
+    """How much stands over a spot: 0 under open sky, 1 deep below a ledge."""
+    normal = t.separate(t.node("ShaderNodeNewGeometry").outputs["Normal"])
+    up = t.node("ShaderNodeAmbientOcclusion", samples=samples, inputs={"Distance": distance})
+    t.set(up, "Normal", t.combine(t.mul(normal[0], 0.8), t.mul(normal[1], 0.8), 1.0))
+    return _step(t, up.outputs["AO"], 0.82, 0.35)
+
+
+def _hollow(t, distance, samples=4, inside=False):
+    """How shut in a spot is, or with `inside`, how much of an edge it is."""
+    return t.sub(1.0, t.node("ShaderNodeAmbientOcclusion", samples=samples, inside=inside, inputs={"Distance": distance}).outputs["AO"])
+
+
+def _runs(t, pos, scale=1.0):
+    """Streaks that rain draws down a wall."""
+    p = t.separate(pos)
+    streak = t.noise(t.combine(t.mul(p[0], 9.0 * scale), t.mul(p[1], 9.0 * scale), t.mul(p[2], 0.35 * scale)), 1.0, detail=5.0, roughness=0.6)
+    return streak.outputs["Fac"]
+
+
+def masonry():
+    """Old brickwork, some of it under stucco that has cracked and come away: sooty,
+    streaked below its ledges, and damp at the foot. The `Wall` layout runs along
+    and up the wall in meters; `bseed` picks a building's brick, `plaster` is 1 where
+    it has a coat of stucco, and `paint` where a sign was painted on it."""
+    mat, t = _new("Masonry")
+    pos = t.node("ShaderNodeNewGeometry").outputs["Position"]
+    p = t.separate(pos)
+    wall = t.separate(t.node("ShaderNodeUVMap", uv_map="Wall").outputs[0])
+    seed = _attribute(t, "bseed")
+    plaster = _attribute(t, "plaster")
+    broad = t.noise(pos, 0.7, detail=6.0, roughness=0.6).outputs["Fac"]
+    middle = t.noise(pos, 5.0, detail=6.0, roughness=0.62).outputs["Fac"]
+    fine = t.noise(pos, 60.0, detail=5.0, roughness=0.65).outputs["Fac"]
+
+    # The bond: stretchers, with a course of headers every sixth. Hand-laid, so the joints waver.
+    waver = t.node("ShaderNodeTexNoise", inputs={"Scale": 9.0, "Detail": 3.0})
+    t.set(waver, "Vector", pos)
+    waver = t.separate(waver.outputs["Color"])
+    u = t.add(wall[0], t.mul(t.sub(waver[0], 0.5), 0.016))
+    v = t.add(wall[1], t.mul(t.sub(waver[1], 0.5), 0.012))
+    row = t.floor(t.math("DIVIDE", v, 0.0745))
+    header = t.lt(t.math("FLOORED_MODULO", row, 6.0), 0.5)
+    long = t.mix_float(header, 0.236, 0.118)
+    place = t.add(t.math("DIVIDE", u, long), t.mul(t.math("FLOORED_MODULO", row, 2.0), 0.5))
+    column = t.floor(place)
+    across = t.mul(t.sub(0.5, t.abs(t.sub(t.fract(place), 0.5))), long)
+    up = t.mul(t.sub(0.5, t.abs(t.sub(t.fract(t.math("DIVIDE", v, 0.0745)), 0.5))), 0.0745)
+    edge = t.sub(t.math("MINIMUM", across, up), t.mul(fine, 0.005))
+    brick = _step(t, edge, 0.0015, 0.0065)
+    each = t.separate(t.white(t.combine(column, row, t.mul(seed, 91.0))).outputs["Color"])
+    another = t.white(t.combine(row, column, t.add(t.mul(seed, 37.0), 4.0))).outputs["Value"]
+
+    tint = t.ramp(seed, [(0.0, rgba("#7a3222")), (0.2, rgba("#8c4630")), (0.4, rgba("#5e3a30")), (0.6, rgba("#84452c")), (0.8, rgba("#8f6748")), (1.0, rgba("#6b2f24"))])
+    fired = t.ramp(each[0], [(0.0, (0.42, 0.36, 0.36, 1)), (0.12, (0.72, 0.66, 0.64, 1)), (0.5, (1, 1, 1, 1)), (0.85, (1.2, 1.14, 1.05, 1)), (1.0, (1.5, 1.4, 1.22, 1))])
+    face = t.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY", inputs={0: 1.0})
+    t.set(face, 6, tint)
+    t.set(face, 7, fired)
+    face = t.mix_color(t.mul(_step(t, fine, 0.45, 0.75), 0.4), face.outputs[2], rgba("#2c1712"))
+    mortar = t.mix_color(middle, rgba("#4a4138"), rgba("#7d7264"))
+    # Where the mortar has washed out, the joints are deep and dark.
+    washed = _step(t, middle, 0.5, 0.68)
+    mortar = t.mix_color(t.mul(washed, 0.7), mortar, rgba("#1c1613"))
+    spalled = t.gt(another, 0.965)
+    face = t.mix_color(t.mul(spalled, 0.6), face, rgba("#9a5a3e"))
+    tone = t.mix_color(brick, mortar, face)
+    height = t.mul(brick, t.add(0.0055, t.mul(t.sub(each[1], 0.5), 0.003)))
+    height = t.sub(height, t.mul(t.sub(1.0, brick), t.mul(washed, 0.005)))
+    height = t.sub(height, t.mul(t.mul(spalled, brick), t.add(0.005, t.mul(middle, 0.008))))
+    height = t.add(height, t.mul(fine, 0.0016))
+
+    # Stucco, gone in patches down to the brick, and crazed around them.
+    gone = t.add(t.mul(broad, 0.75), t.mul(middle, 0.35))
+    coat = t.mul(plaster, _step(t, gone, 0.66, 0.65))
+    lip = t.mul(plaster, t.mul(_step(t, gone, 0.6, 0.65), coat))
+    crazed = t.node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE", inputs={"Scale": 1.6, "Randomness": 1.0})
+    t.set(crazed, "Vector", t.node("ShaderNodeVectorMath", operation="ADD").outputs[0])
+    warp = crazed.inputs["Vector"].links[0].from_node
+    t.set(warp, 0, pos)
+    t.set(warp, 1, t.combine(t.mul(middle, 0.5), t.mul(middle, 0.5), t.mul(broad, 0.4)))
+    crack = t.mul(_step(t, crazed.outputs["Distance"], 0.012, 0.002), _step(t, broad, 0.42, 0.6))
+    skin = t.mix_color(broad, rgba("#6f6350"), rgba("#968770"))
+    skin = t.mix_color(t.mul(_step(t, middle, 0.4, 0.75), 0.4), skin, rgba("#4c4237"))
+    skin = t.mix_color(t.mul(crack, 0.8), skin, rgba("#1d1713"))
+    skin = t.mix_color(t.mul(lip, 0.35), skin, rgba("#b3a48c"))
+    tone = t.mix_color(coat, tone, skin)
+    height = t.mix_float(coat, height, t.add(0.017, t.sub(t.mul(t.add(middle, t.mul(fine, 0.35)), 0.004), t.mul(crack, 0.004))))
+
+    # Advertisements painted on the wall long ago, worn to the brick.
+    paint = t.mul(_attribute(t, "paint"), t.mul(brick, _step(t, t.add(t.mul(middle, 0.6), t.mul(each[2], 0.4)), 0.66, 0.4)))
+    tone = t.mix_color(t.mul(paint, 0.62), tone, rgba("#b5a684"))
+
+    # A century of soot, washed off where the rain reaches and streaked where a ledge sheds it.
+    shelter = _shelter(t, 0.7)
+    runs = _runs(t, pos)
+    soot = t.mul(_step(t, broad, 0.38, 0.7), 0.42)
+    soot = t.add(soot, t.mul(shelter, t.add(0.3, t.mul(_step(t, runs, 0.42, 0.62), 0.6))))
+    soot = t.add(soot, t.mul(_step(t, runs, 0.56, 0.7), 0.3))
+    foot = t.sub(1.0, _step(t, p[2], WALK_TOP, 1.5))
+    damp = t.mul(foot, t.add(0.35, t.mul(middle, 0.9)))
+    tone = t.mix_color(t.math("MINIMUM", soot, 0.85), tone, rgba("#15100e"))
+    tone = t.mix_color(t.math("MINIMUM", t.mul(damp, 0.8), 0.85), tone, rgba("#120e0b"))
+    # Salts bloom pale out of damp brick.
+    salt = t.mul(t.mul(_step(t, middle, 0.56, 0.72), _step(t, broad, 0.52, 0.62)), t.sub(1.0, coat))
+    tone = t.mix_color(t.mul(salt, 0.35), tone, rgba("#8f8578"))
+
+    wet = t.math("MAXIMUM", _step(t, runs, 0.52, 0.66), damp)
+    rough = t.mix_float(t.math("MINIMUM", wet, 1.0), 0.72, 0.34)
+    bump = t.node("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": 1.0})
+    t.set(bump, "Height", height)
+    bsdf = t.principled(**{"Base Color": tone, "Roughness": rough, "Specular IOR Level": 0.5})
+    t.set(bsdf, "Normal", bump.outputs["Normal"])
+    t.output(bsdf.outputs[0], bounced=t.mix_color(plaster, t.mix_color(0.4, tint, rgba("#15100e")), rgba("#5c5143")))
+    return mat
+
+
+def trim():
+    """Cut stone: washed pale on top, black with soot beneath, its edges knocked about."""
+    mat, t = _new("TrimStone")
+    geo = t.node("ShaderNodeNewGeometry")
+    pos = geo.outputs["Position"]
+    normal = t.separate(geo.outputs["Normal"])
+    seed = _attribute(t, "bseed")
+    broad = t.noise(pos, 1.7, detail=6.0, roughness=0.6).outputs["Fac"]
+    fine = t.noise(pos, 26.0, detail=7.0, roughness=0.66).outputs["Fac"]
+    grain = t.noise(pos, 190.0, detail=3.0, roughness=0.6).outputs["Fac"]
+    chip = _step(t, t.add(t.mul(_hollow(t, 0.05, inside=True), 1.0), t.mul(t.sub(fine, 0.5), 1.7)), 0.62, 0.7)
+    tone = t.ramp(seed, [(0.0, rgba("#a89a80")), (0.35, rgba("#937a62")), (0.6, rgba("#b0a187")), (0.85, rgba("#7d5644")), (1.0, rgba("#a09380"))])
+    tone = t.mix_color(t.mul(_step(t, broad, 0.35, 0.7), 0.4), tone, rgba("#4c4138"))
+    tone = t.mix_color(t.mul(_step(t, grain, 0.5, 0.75), 0.25), tone, rgba("#b5a78f"))
+    washed = _step(t, normal[2], 0.2, 0.8)
+    under = _step(t, normal[2], -0.2, -0.8)
+    dirt = t.add(t.mul(_shelter(t, 0.5), 0.55), t.add(t.mul(_hollow(t, 0.08), 0.9), t.mul(under, 0.5)))
+    dirt = t.add(dirt, t.mul(_step(t, _runs(t, pos, 1.6), 0.5, 0.68), 0.45))
+    dirt = t.mul(dirt, t.add(0.6, t.mul(broad, 0.8)))
+    tone = t.mix_color(t.mul(t.math("MINIMUM", dirt, 0.92), t.sub(1.0, t.mul(washed, 0.6))), tone, rgba("#14100d"))
+    tone = t.mix_color(t.mul(chip, 0.5), tone, rgba("#a4967e"))
+    height = t.sub(t.add(t.mul(fine, 0.003), t.mul(grain, 0.0007)), t.mul(chip, 0.006))
+    bump = t.node("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": 1.0})
+    t.set(bump, "Height", height)
+    bsdf = t.principled(**{"Base Color": tone, "Roughness": t.mix_float(washed, 0.62, 0.3), "Specular IOR Level": 0.5})
+    t.set(bsdf, "Normal", bump.outputs["Normal"])
+    t.output(bsdf.outputs[0], bounced=rgba("#5d5346"))
+    return mat
+
+
+def inside():
+    """What is behind the windows, which are too many to light with lamps of their own.
+    Each face carries its color in `tint`, how bright its room is in `glow`, and where
+    the room's lamp hangs in `lamp`. Faces with `own` set glow by themselves, as
+    curtains do with a room behind them."""
+    mat, t = _new("Inside")
+    geo = t.node("ShaderNodeNewGeometry")
+    pos = geo.outputs["Position"]
+    tint = _attribute(t, "tint", "Color")
+    glow = _attribute(t, "glow")
+    own = _attribute(t, "own")
+    lamp = _attribute(t, "lamp", "Vector")
+    to = t.node("ShaderNodeVectorMath", operation="SUBTRACT")
+    t.set(to, 0, lamp)
+    t.set(to, 1, pos)
+    far = t.node("ShaderNodeVectorMath", operation="LENGTH")
+    t.set(far, 0, to.outputs[0])
+    way = t.node("ShaderNodeVectorMath", operation="NORMALIZE")
+    t.set(way, 0, to.outputs[0])
+    facing = t.node("ShaderNodeVectorMath", operation="DOT_PRODUCT")
+    t.set(facing, 0, geo.outputs["Normal"])
+    t.set(facing, 1, way.outputs[0])
+    facing = facing.outputs["Value"]
+    reach = far.outputs["Value"]
+    lit = t.math("DIVIDE", t.math("MAXIMUM", facing, 0.0), t.add(0.35, t.mul(reach, reach)))
+    open_ = t.sub(1.0, t.mul(_hollow(t, 0.4), 0.85))
+    lit = t.mul(t.add(t.mul(lit, 1.1), 0.16), open_)
+    folds = t.add(0.3, t.mul(t.mul(facing, facing), 0.7))
+    light = t.mul(t.mix_float(own, lit, folds), glow)
+    worn = t.noise(pos, 7.0, detail=6.0, roughness=0.65).outputs["Fac"]
+    tone = t.mix_color(t.mul(_step(t, worn, 0.4, 0.75), 0.35), tint, rgba("#1c120b"))
+    bsdf = t.principled(**{"Base Color": tone, "Roughness": 0.6, "Emission Strength": light})
+    warm = t.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY", inputs={0: 1.0})
+    t.set(warm, 6, tone)
+    t.set(warm, 7, rgba("#ffb266"))
+    t.set(bsdf, "Emission Color", warm.outputs[2])
+    plain = t.principled(**{"Base Color": tint, "Roughness": 1.0, "Specular IOR Level": 0.0, "Emission Strength": t.mul(glow, t.mix_float(own, 0.35, 0.6))})
+    t.set(plain, "Emission Color", tint)
+    # The street's own lamps do the lighting. These rooms only have to look lit.
+    mat.cycles.emission_sampling = "NONE"
+    t.output(bsdf.outputs[0], bounced=plain.outputs[0])
+    return mat
+
+
+def tile():
+    """Glazed shopfront tiles, crazed and grimy, with a dark one here and there."""
+    mat, t = _new("Tile")
+    pos = t.node("ShaderNodeNewGeometry").outputs["Position"]
+    p = t.separate(pos)
+    along = t.add(p[0], p[1])
+    cells = [t.math("DIVIDE", along, 0.105), t.math("DIVIDE", p[2], 0.105)]
+    away = [t.sub(0.5, t.abs(t.sub(t.fract(c), 0.5))) for c in cells]
+    glaze = _step(t, t.math("MINIMUM", *away), 0.03, 0.07)
+    each = t.separate(t.white(t.combine(t.floor(cells[0]), t.floor(cells[1]))).outputs["Color"])
+    checker = t.math("FLOORED_MODULO", t.add(t.floor(cells[0]), t.floor(cells[1])), 2.0)
+    tone = t.mix_color(checker, rgba("#1d3a34"), rgba("#a59a80"))
+    tone = t.mix_color(t.mul(each[0], 0.35), tone, rgba("#2a2520"))
+    tone = t.mix_color(glaze, rgba("#17120f"), tone)
+    dirt = t.noise(pos, 4.0, detail=6.0, roughness=0.65).outputs["Fac"]
+    low = t.sub(1.0, _step(t, p[2], WALK_TOP, 0.75))
+    tone = t.mix_color(t.math("MINIMUM", t.add(t.mul(_step(t, dirt, 0.45, 0.7), 0.5), t.mul(low, 0.5)), 0.8), tone, rgba("#15100c"))
+    bump = t.node("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": 1.0})
+    t.set(bump, "Height", t.add(t.mul(glaze, 0.0025), t.mul(each[1], 0.0008)))
+    bsdf = t.principled(**{"Base Color": tone, "Roughness": t.mix_float(glaze, 0.6, 0.14)})
+    t.set(bsdf, "Normal", bump.outputs["Normal"])
+    t.output(bsdf.outputs[0], bounced=rgba("#3f3f38"))
+    return mat
+
+
 def concrete(name="Concrete"):
     """Weathered cast concrete: pour lines, rain streaks, chips, and grime near the ground."""
     mat, t = _new(name)
@@ -137,13 +306,15 @@ def concrete(name="Concrete"):
     return mat
 
 
-def worn(name, coat, metal, *, coat_rough, metal_rough, chips, tarnish, tarnish_amount, coat_metal=0.0, rust=0.5, beads=1.0, size=1.0, foot=0.42):
+def worn(name, coat, metal, *, coat_rough, metal_rough, chips, tarnish, tarnish_amount, coat_metal=0.0, rust=0.5, beads=1.0, size=1.0, foot=0.42, rays=12):
     """Metal under a coat, both weathered: the coat chips along edges, down to
     primer and then bare metal that rusts; dirt fills the hollows; rain beads on
     top. For bare brass or nickel, the coat is the metal itself, with its tarnish.
+    A coat with lettering on it is a function that takes the node tree and returns its color.
 
     The marks suit something the size of the gumball machine; `size` scales them.
-    Road dirt climbs to the height `foot`."""
+    Road dirt climbs to the height `foot`. `rays` is how carefully edges and hollows
+    are found; a few are enough for what isn't seen from close by."""
     mat = bpy.data.materials.new(name)
     t = Tree(mat)
     geo = t.node("ShaderNodeNewGeometry")
@@ -153,9 +324,9 @@ def worn(name, coat, metal, *, coat_rough, metal_rough, chips, tarnish, tarnish_
     broad = t.noise(pos, 5.0 / size, detail=8.0, roughness=0.62).outputs["Fac"]
     fine = t.noise(pos, 38.0 / size, detail=8.0, roughness=0.68).outputs["Fac"]
     sand = t.noise(pos, 210.0 / size, detail=4.0, roughness=0.65).outputs["Fac"]
-    edge = t.node("ShaderNodeAmbientOcclusion", samples=12, inside=True, only_local=False, inputs={"Distance": 0.016 * size}).outputs["AO"]
+    edge = t.node("ShaderNodeAmbientOcclusion", samples=rays, inside=True, only_local=False, inputs={"Distance": 0.016 * size}).outputs["AO"]
     edge = t.sub(1.0, edge)
-    hollow = t.node("ShaderNodeAmbientOcclusion", samples=12, inputs={"Distance": 0.05 * size}).outputs["AO"]
+    hollow = t.node("ShaderNodeAmbientOcclusion", samples=rays, inputs={"Distance": 0.05 * size}).outputs["AO"]
     hollow = t.sub(1.0, hollow)
 
     # Chips: where an edge sticks out and the noise is high; a few on open faces too.
@@ -168,7 +339,8 @@ def worn(name, coat, metal, *, coat_rough, metal_rough, chips, tarnish, tarnish_
     rusted = t.mul(bare, t.ramp(t.add(t.mul(broad, 0.7), t.mul(sand, 0.3)), [(0.62 - rust * 0.3, (0, 0, 0, 1)), (0.72 - rust * 0.3, (1, 1, 1, 1))]))
     rust_tone = t.ramp(t.add(t.mul(fine, 0.6), t.mul(sand, 0.4)), [(0.35, rgba("#1f0d07")), (0.5, rgba("#56230d")), (0.65, rgba("#96501f"))])
 
-    tone = t.mix_color(t.mul(t.ramp(broad, [(0.35, (0, 0, 0, 1)), (0.7, (1, 1, 1, 1))]), 0.35), rgba(coat), rgba(tarnish))
+    base = coat(t) if callable(coat) else rgba(coat)
+    tone = t.mix_color(t.mul(t.ramp(broad, [(0.35, (0, 0, 0, 1)), (0.7, (1, 1, 1, 1))]), 0.35), base, rgba(tarnish))
     stain = t.add(t.mul(hollow, 1.7), t.mul(t.sub(fine, 0.5), 0.9))
     stain = t.mul(t.ramp(stain, [(0.18, (0, 0, 0, 1)), (0.75, (1, 1, 1, 1))]), tarnish_amount)
     tone = t.mix_color(stain, tone, rgba(tarnish))
@@ -216,7 +388,7 @@ def worn(name, coat, metal, *, coat_rough, metal_rough, chips, tarnish, tarnish_
     t.set(bump, "Height", height)
     bsdf = t.principled(**{"Base Color": tone, "Roughness": rough, "Metallic": metallic})
     t.set(bsdf, "Normal", bump.outputs["Normal"])
-    t.output(bsdf.outputs[0])
+    t.output(bsdf.outputs[0], bounced=base)
     return mat
 
 
@@ -275,132 +447,28 @@ def neon(name, color, strength):
     return mat
 
 
-def awning(name, a, b, along_x=False):
+def canvas(name, a, b):
+    """Striped awning cloth, soaked and mildewed. The `Stripes` layout runs along the
+    awning and down it, in meters."""
     mat, t = _new(name)
-    geo = t.node("ShaderNodeNewGeometry")
-    sep = t.separate(geo.outputs["Position"])
-    stripes = t.gt(t.fract(t.mul(sep[0] if along_x else sep[1], 2.4)), 0.5)
-    color = t.mix_color(stripes, rgba(a), rgba(b))
-    sheen = t.noise(geo.outputs["Position"], 9.0, detail=4.0)
-    color = t.mix_color(t.mul(sheen.outputs["Fac"], 0.35), color, rgba("#050505"))
-    bsdf = t.principled(**{"Base Color": color, "Roughness": 0.6, "Sheen Weight": 0.3})
-    t.output(bsdf.outputs[0])
-    return mat
-
-
-def facade(name="Facade", window_rate=(0.1, 0.28), stucco_from=0.78):
-    """Brick or stucco facades with shopfronts and a grid of upper windows, some lit.
-    Windows go on every vertical face; per-building variety comes from the `bseed`
-    face attribute."""
-    mat, t = _new(name)
-    geo = t.node("ShaderNodeNewGeometry")
-    pos = geo.outputs["Position"]
-    nrm = t.separate(geo.outputs["Normal"])
-    p = t.separate(pos)
-    seed = t.node("ShaderNodeAttribute", attribute_name="bseed", attribute_type="GEOMETRY").outputs["Fac"]
-    wall = t.lt(t.abs(nrm[2]), 0.5)
-    roof = t.gt(nrm[2], 0.5)
-    faces_x = t.gt(t.abs(nrm[0]), t.abs(nrm[1]))
-    u = t.mix_float(faces_x, p[0], p[1])
-    v = t.sub(p[2], WALK_TOP)
-
-    tint = t.ramp(
-        seed,
-        [
-            (0.0, rgba("#4a2318")),
-            (0.2, rgba("#5a3021")),
-            (0.4, rgba("#3a2a26")),
-            (0.6, rgba("#4d2a1f")),
-            (stucco_from - 0.01, rgba("#3b2e28")),
-            (stucco_from, rgba("#5f564c")),
-            (1.0, rgba("#4a4640")),
-        ],
-    )
-    stucco = t.gt(seed, stucco_from)
-    brick = t.node(
-        "ShaderNodeTexBrick",
-        offset=0.5,
-        inputs={
-            "Scale": 1.0,
-            "Mortar Size": 0.008,
-            "Mortar Smooth": 0.2,
-            "Brick Width": 0.24,
-            "Row Height": 0.075,
-            "Bias": 0.1,
-            "Color1": (0.9, 0.9, 0.9, 1),
-            "Color2": (0.62, 0.6, 0.58, 1),
-            "Mortar": (0.35, 0.34, 0.33, 1),
-        },
-    )
-    t.set(brick, "Vector", t.combine(u, v, 0.0))
-    pattern = t.mix_color(stucco, brick.outputs["Color"], (0.85, 0.85, 0.85, 1))
-    mul = t.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY", inputs={0: 1.0})
-    t.set(mul, 6, tint)
-    t.set(mul, 7, pattern)
-    wall_col = mul.outputs[2]
-    streaks = t.noise(t.combine(t.mul(u, 6.0), t.mul(v, 0.25), seed), 3.0, detail=4.0)
-    wet = t.ramp(streaks.outputs["Fac"], [(0.4, (0, 0, 0, 1)), (0.7, (1, 1, 1, 1))])
-    wall_col = t.mix_color(t.mul(wet, 0.5), wall_col, rgba("#0b0809"))
-    grime = t.noise(pos, 1.1, detail=5.0)
-    wall_col = t.mix_color(t.mul(grime.outputs["Fac"], 0.35), wall_col, rgba("#120c0a"))
-
-    upper = t.mul(t.gt(v, GROUND_FLOOR), wall)
-    fv = t.math("DIVIDE", t.sub(v, GROUND_FLOOR), FLOOR)
-    lv = t.mul(t.fract(fv), FLOOR)
-    fu = t.math("DIVIDE", u, BAY)
-    lu = t.mul(t.fract(fu), BAY)
-    window = t.mul(t.mul(t.band(lv, 0.75, 2.45), t.band(lu, 0.55, 1.65)), upper)
-    frame = t.sub(t.mul(t.mul(t.band(lv, 0.66, 2.54), t.band(lu, 0.46, 1.74)), upper), window)
-    sill = t.mul(t.mul(t.band(lv, 0.56, 0.66), t.band(lu, 0.38, 1.82)), upper)
-    lintel = t.mul(t.mul(t.band(lv, 2.54, 2.7), t.band(lu, 0.4, 1.8)), upper)
-    course = t.mul(t.band(lv, 0.0, 0.12), upper)
-
-    cell = t.combine(t.floor(fu), t.floor(fv), t.add(t.mul(t.add(p[0], p[1]), 0.1), t.mul(seed, 17.0)))
-    rnd = t.white(cell).outputs["Value"]
-    rnd2 = t.white(t.combine(t.floor(fu), t.floor(fv), t.add(seed, 3.3))).outputs["Value"]
-    lit = t.lt(rnd, t.mix_float(seed, window_rate[0], window_rate[1]))
-    room = t.ramp(
-        rnd2,
-        [(0.0, rgba("#ff9a4a")), (0.5, rgba("#ffc583")), (0.8, rgba("#f28f45")), (1.0, rgba("#ffd9a8"))],
-    )
-    blind = t.mul(t.gt(rnd2, 0.55), t.gt(t.fract(t.mul(lv, 6.0)), 0.5))
-    room_strength = t.mul(t.mix_float(blind, 3.0, 1.0), lit)
-    glass = rgba("#060608")
-
-    ground = t.mul(t.lt(v, GROUND_FLOOR), wall)
-    su = t.mul(t.fract(t.math("DIVIDE", u, 3.6)), 3.6)
-    pane = t.mul(t.mul(t.band(su, 0.35, 3.25), t.band(v, 0.55, 2.9)), ground)
-    mullion = t.add(t.band(t.fract(t.math("DIVIDE", t.sub(su, 0.35), 0.9667)), 0.0, 0.035), t.band(v, 2.3, 2.36))
-    shop = t.mul(pane, t.sub(1.0, t.math("MINIMUM", mullion, 1.0)))
-    shop_frame = t.sub(t.mul(t.mul(t.band(su, 0.25, 3.35), t.band(v, 0.45, 3.0)), ground), shop)
-    shop_glow = t.mul(t.math("POWER", t.math("DIVIDE", t.sub(v, 0.55), 2.35, clamp=True), 1.6), 0.9)
-    shop_lit = t.lt(t.white(t.combine(t.floor(t.math("DIVIDE", u, 3.6)), seed, t.add(p[0], p[1]))).outputs["Value"], 0.35)
-    shop_col = t.ramp(seed, [(0.0, rgba("#e8934c")), (0.5, rgba("#f0a860")), (0.7, rgba("#d9784a")), (1.0, rgba("#e8a35c"))])
-    sign_band = t.mul(t.band(v, 3.1, 3.85), ground)
-
-    trim = t.mix_color(stucco, rgba("#4b4440"), rgba("#6b6258"))
-    color = wall_col
-    color = t.mix_color(t.add(t.add(frame, sill), t.add(lintel, course)), color, trim)
-    color = t.mix_color(shop_frame, color, rgba("#17110d"))
-    color = t.mix_color(sign_band, color, rgba("#120d0b"))
-    color = t.mix_color(t.add(window, shop), color, glass)
-    color = t.mix_color(roof, color, rgba("#121113"))
-    emission = t.mix_color(shop, t.mix_color(window, (0, 0, 0, 1), room), shop_col)
-    strength = t.add(t.mul(window, room_strength), t.mul(shop, t.mul(shop_lit, t.add(0.1, shop_glow))))
-    rough = t.mix_float(t.add(window, shop), t.mix_float(wet, 0.78, 0.32), 0.05)
-    bump = t.node("ShaderNodeBump", inputs={"Strength": 0.35, "Distance": 0.01})
-    t.set(bump, "Height", t.mul(t.mul(brick.outputs["Fac"], t.sub(1.0, stucco)), t.sub(1.0, t.add(window, shop))))
-    bsdf = t.principled(
-        **{
-            "Base Color": color,
-            "Roughness": rough,
-            "Emission Color": emission,
-            "Emission Strength": strength,
-            "Specular IOR Level": 0.5,
-        }
-    )
+    pos = t.node("ShaderNodeNewGeometry").outputs["Position"]
+    along = t.separate(t.node("ShaderNodeUVMap", uv_map="Stripes").outputs[0])
+    stripe = t.abs(t.sub(t.fract(t.math("DIVIDE", along[0], 0.42)), 0.5))
+    fine = t.noise(pos, 22.0, detail=6.0, roughness=0.65).outputs["Fac"]
+    broad = t.noise(pos, 2.2, detail=6.0, roughness=0.6).outputs["Fac"]
+    tone = t.mix_color(_step(t, t.add(stripe, t.mul(t.sub(fine, 0.5), 0.02)), 0.245, 0.255), rgba(a), rgba(b))
+    tone = t.mix_color(t.mul(_step(t, broad, 0.4, 0.72), 0.5), tone, rgba("#1a1512"))
+    # Dirt washes down the slope and gathers in the sags and along the hem.
+    streak = t.noise(t.combine(t.mul(along[0], 14.0), t.mul(along[1], 0.8)), 1.0, detail=5.0, roughness=0.6).outputs["Fac"]
+    tone = t.mix_color(t.mul(_step(t, streak, 0.5, 0.7), 0.45), tone, rgba("#15110e"))
+    mildew = t.mul(_step(t, fine, 0.56, 0.68), _step(t, along[1], 0.7, 1.7))
+    tone = t.mix_color(t.mul(mildew, 0.55), tone, rgba("#0f0e0b"))
+    weave = t.noise(t.combine(t.mul(along[0], 300.0), t.mul(along[1], 300.0)), 1.0, detail=1.0).outputs["Fac"]
+    bump = t.node("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": 1.0})
+    t.set(bump, "Height", t.add(t.mul(weave, 0.0006), t.mul(broad, 0.008)))
+    bsdf = t.principled(**{"Base Color": tone, "Roughness": t.mix_float(_step(t, streak, 0.45, 0.65), 0.6, 0.3)})
     t.set(bsdf, "Normal", bump.outputs["Normal"])
-    t.output(bsdf.outputs[0])
+    t.output(bsdf.outputs[0], bounced=t.mix_color(0.5, rgba(a), rgba(b)))
     return mat
 
 
@@ -426,33 +494,6 @@ def tower():
     bsdf = t.principled(
         **{"Base Color": color, "Roughness": 0.7, "Emission Color": hue, "Emission Strength": t.mul(t.mul(window, lit), 4.0)}
     )
-    t.output(bsdf.outputs[0])
-    return mat
-
-
-def worm():
-    """The beast's hide: dark ridged chitin with faint gold glands."""
-    mat, t = _new("Worm")
-    geo = t.node("ShaderNodeNewGeometry")
-    pos = geo.outputs["Position"]
-    vor = t.node("ShaderNodeTexVoronoi", feature="F1", inputs={"Scale": 0.35, "Randomness": 1.0})
-    t.set(vor, "Vector", pos)
-    spots = t.ramp(vor.outputs["Distance"], [(0.0, (1, 1, 1, 1)), (0.06, (0, 0, 0, 1))])
-    skin = t.noise(pos, 0.6, detail=8.0, roughness=0.65)
-    tone = t.ramp(skin.outputs["Fac"], [(0.3, rgba("#141812")), (0.6, rgba("#26281c")), (0.8, rgba("#3a3424"))])
-    bsdf = t.principled(
-        **{
-            "Base Color": tone,
-            "Roughness": 0.35,
-            "Coat Weight": 0.5,
-            "Coat Roughness": 0.2,
-            "Emission Color": rgba("#d8d050"),
-            "Emission Strength": t.mul(spots, 2.5),
-        }
-    )
-    bump = t.node("ShaderNodeBump", inputs={"Strength": 0.6, "Distance": 0.3})
-    t.set(bump, "Height", skin.outputs["Fac"])
-    t.set(bsdf, "Normal", bump.outputs["Normal"])
     t.output(bsdf.outputs[0])
     return mat
 

@@ -142,28 +142,16 @@ const VERTEX_BODY = /* glsl */ `
   vFacing = mat3(modelMatrix) * normal;
 `;
 
-const FRAGMENT_HEAD = /* glsl */ `
+/** Looks up the panorama a probe holds, from where a surface is. */
+const PROBE_HEAD = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vFacing;
-  uniform sampler2D surfaceMap;
-  uniform sampler2D bumpMap;
-  uniform sampler2D skyMap;
   uniform sampler2D probeMap;
   uniform vec3 probeFrom;
   uniform vec3 roomMin;
   uniform vec3 roomMax;
-  uniform sampler2D mirrorMap;
-  uniform mat4 mirrorMatrix;
-  uniform float mirrorSpan;
   uniform float fogDensity;
   uniform float fogMax;
-  #ifdef CLOSE_UP
-    uniform vec3 lampAt[CLOSE_UP];
-    uniform vec3 lampColor[CLOSE_UP];
-    uniform float lampSize[CLOSE_UP];
-    uniform float time;
-    uniform sampler2D tintMap;
-  #endif
 
   vec2 equirectangular(vec3 dir) {
     return vec2(atan(dir.z, dir.x) * RECIPROCAL_PI2 + 0.5, asin(clamp(dir.y, -1.0, 1.0)) * RECIPROCAL_PI + 0.5);
@@ -187,6 +175,33 @@ const FRAGMENT_HEAD = /* glsl */ `
     float texels = float(textureSize(probeMap, 0).x) * RECIPROCAL_PI2;
     return textureLod(probeMap, equirectangular(seen), log2(1.0 + smear(roughness) * texels)).rgb;
   }
+
+  // The panoramas hold light as a screen shows it, so lamps in them are no
+  // brighter than white. This gives them back some of what they lost.
+  vec3 relit(vec3 shown) {
+    return shown / (1.2 - 0.85 * max(max(shown.r, shown.g), shown.b));
+  }
+
+  float haze(float distance) {
+    return min(1.0 - exp(-pow(fogDensity * distance, 2.0)), fogMax);
+  }
+`;
+
+const FRAGMENT_HEAD = /* glsl */ `
+  ${PROBE_HEAD}
+  uniform sampler2D surfaceMap;
+  uniform sampler2D bumpMap;
+  uniform sampler2D skyMap;
+  uniform sampler2D mirrorMap;
+  uniform mat4 mirrorMatrix;
+  uniform float mirrorSpan;
+  #ifdef CLOSE_UP
+    uniform vec3 lampAt[CLOSE_UP];
+    uniform vec3 lampColor[CLOSE_UP];
+    uniform float lampSize[CLOSE_UP];
+    uniform float time;
+    uniform sampler2D tintMap;
+  #endif
 
   // The normal that the baked bumps give the ground. Its length falls short of
   // one where the texture averages bumps that point different ways.
@@ -249,12 +264,6 @@ const FRAGMENT_HEAD = /* glsl */ `
   }
 
   #ifdef CLOSE_UP
-    // The panoramas hold light as a screen shows it, so lamps in them are no
-    // brighter than white. This gives them back some of what they lost.
-    vec3 relit(vec3 shown) {
-      return shown / (1.2 - 0.85 * max(max(shown.r, shown.g), shown.b));
-    }
-
     // The lamps' highlights: GGX, with each lamp's width added to the roughness.
     vec3 highlights(vec3 normal, vec3 dir, vec3 reflectance, float roughness) {
       vec3 light = vec3(0.0);
@@ -395,13 +404,89 @@ const FRAGMENT_BODY = /* glsl */ `
     // Fade toward the sky in the view's direction, so the haze is orange low
     // down and dark overhead, as the sky is. Mixed in sRGB, as panorama.py
     // mixes, so dark shapes stay dark through the haze.
-    float amount = min(1.0 - exp(-pow(fogDensity * distance, 2.0)), fogMax);
+    float amount = haze(distance);
     vec3 near = sRGBTransferOETF(vec4(outgoingLight, 1.0)).rgb;
     vec3 far = sRGBTransferOETF(vec4(texture2D(skyMap, equirectangular(dir)).rgb, 1.0)).rgb;
     outgoingLight = sRGBTransferEOTF(vec4(mix(near, far, amount), 1.0)).rgb;
   }
   #include <opaque_fragment>
 `;
+
+function probeUniforms(probe: Probe, fog: Fog): Record<string, THREE.IUniform> {
+  return {
+    probeMap: { value: probe.map },
+    probeFrom: { value: probe.from },
+    roomMin: { value: probe.room.min },
+    roomMax: { value: probe.room.max },
+    fogDensity: { value: fog.density },
+    fogMax: { value: fog.max },
+  };
+}
+
+const PANE_VERTEX = /* glsl */ `
+  ${VERTEX_HEAD}
+  void main() {
+    vec3 transformed = position;
+    ${VERTEX_BODY}
+    gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  }
+`;
+
+const PANE_FRAGMENT = /* glsl */ `
+  #include <common>
+  ${PROBE_HEAD}
+
+  float hashed(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+
+  float blotches(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 t = fract(p);
+    t = t * t * (3.0 - 2.0 * t);
+    float low = mix(hashed(cell), hashed(cell + vec2(1.0, 0.0)), t.x);
+    float high = mix(hashed(cell + vec2(0.0, 1.0)), hashed(cell + 1.0), t.x);
+    return mix(low, high, t.y);
+  }
+
+  void main() {
+    vec3 ray = vWorld - cameraPosition;
+    float distance = length(ray);
+    vec3 dir = ray / max(distance, 1e-4);
+    vec3 normal = normalize(vFacing);
+    normal = faceforward(normal, dir, normal);
+    // Old glass isn't flat, so what it mirrors swims.
+    vec2 on = vec2(vWorld.x + vWorld.z, vWorld.y);
+    vec2 swim = vec2(blotches(on * 3.1), blotches(on * 2.3 + 40.0)) - 0.5;
+    normal = normalize(normal + vec3(swim.x, swim.y, -swim.x) * 0.03);
+    float facing = clamp(-dot(normal, dir), 0.0, 1.0);
+    // Both sides of the pane reflect.
+    float share = 0.08 + 0.87 * pow(1.0 - facing, 5.0);
+    vec3 light = relit(probeLight(reflect(dir, normal), 0.04)) * share;
+    // Rain has dragged the street's dust down it, which dims what is behind and catches the light.
+    float runs = blotches(vec2(on.x * 26.0, on.y * 1.3)) * blotches(on * 5.0 + 9.0);
+    float dust = smoothstep(0.25, 0.7, runs) * 0.12 + 0.03;
+    light += probeLight(normal, 0.8) * dust * 0.3;
+    float covered = (share + dust * (1.0 - share)) * (1.0 - haze(distance));
+    light *= 1.0 - haze(distance);
+    gl_FragColor = vec4(light / (1.0 + max(max(light.r, light.g), light.b)), covered);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Window glass, over the baked room behind it: what the pane mirrors, and the dust that rain left on it. */
+export function windowGlass(probe: Probe, fog: Fog): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: PANE_VERTEX,
+    fragmentShader: PANE_FRAGMENT,
+    uniforms: probeUniforms(probe, fog),
+    transparent: true,
+    premultipliedAlpha: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
 
 /**
  * The material for a mesh the pipeline baked, from the one GLTFLoader gives it:
@@ -454,15 +539,10 @@ export function bakedSurface(
       surfaceMap: { value: baked.roughnessMap },
       bumpMap: { value: baked.normalMap },
       skyMap: { value: sky },
-      probeMap: { value: probe.map },
-      probeFrom: { value: probe.from },
-      roomMin: { value: probe.room.min },
-      roomMax: { value: probe.room.max },
+      ...probeUniforms(probe, fog),
       mirrorMap: { value: ground?.texture ?? null },
       mirrorMatrix: ground?.matrix ?? { value: new THREE.Matrix4() },
       mirrorSpan: ground?.span ?? { value: 1 },
-      fogDensity: { value: fog.density },
-      fogMax: { value: fog.max },
       lampAt: { value: close?.lamps.map((lamp) => lamp.at) },
       lampColor: { value: close?.lamps.map((lamp) => lamp.color) },
       lampSize: { value: close?.lamps.map((lamp) => lamp.size) },

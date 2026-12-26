@@ -26,8 +26,8 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const from = `${root}/artifacts/art/${scene}`;
 const to = `${root}/public/scenes/${scene}`;
 const config = JSON.parse(await readFile(`${root}/art/${scene}/scene.json`, 'utf8'));
-/** The names of those textures for the atlases seen from close by. */
-const closeUp = `(?:${config.close.join('|')})_`;
+/** The names of those textures for the atlases that keep them at full size. */
+const finest = `(?:${config.finest.join('|')})_`;
 await mkdir(to, { recursive: true });
 
 function report(file, bytes) {
@@ -95,12 +95,12 @@ for (const { name, size, quality } of PRESETS) {
     dedup(),
     weld(),
     textureCompress({ ...compress, quality, slots: /^baseColorTexture$/u }),
-    // Only the light needs every pixel, except from close by; half of them hold what shapes a reflection.
-    textureCompress({ ...compress, quality, pattern: new RegExp(`^${closeUp}`, 'u'), slots: SHINE }),
+    // Only the light needs every pixel, except where a view lingers; half of them hold what shapes a reflection.
+    textureCompress({ ...compress, quality, pattern: new RegExp(`^${finest}`, 'u'), slots: SHINE }),
     textureCompress({
       ...compress,
       quality,
-      pattern: new RegExp(`^(?!${closeUp})`, 'u'),
+      pattern: new RegExp(`^(?!${finest})`, 'u'),
       slots: SHINE,
       resize: [size / 2, size / 2],
     }),

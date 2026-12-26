@@ -3,15 +3,15 @@
 Everything in the scene was made in this project. No game assets, and no
 outside models, textures, or HDRIs.
 
-| What                                                                                                       | Source                                                          | License                               |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
-| Geometry (plaza, pillar, buildings, quay, viaduct and train, skyline, worm, lamps, props, gumball machine) | Built in code by `build.py`                                     | Ours                                  |
-| Materials (cobbles, puddles, ring, concrete, brick, windows, metal, glass, worm, sky)                      | Procedural Blender node trees in `materials.py`                 | Ours                                  |
-| Lighting, baked textures, skyline and reflection panoramas                                                 | Rendered and baked from our scene with Cycles                   | Ours                                  |
-| Stills                                                                                                     | Frames of the live web scene, captured by `mise run screenshot` | Ours                                  |
-| Neon lettering "About", "Projects"                                                                         | Pacifico (Vernon Adams), converted to tube outlines             | SIL OFL 1.1, `fonts/Pacifico-OFL.txt` |
-| Neon lettering "HOME", "OPEN"                                                                              | Teko SemiBold (Indian Type Foundry), converted to tube outlines | SIL OFL 1.1, `fonts/Teko-OFL.txt`     |
-| Rain, ripples, haze, mist, steam                                                                           | three.js shaders written for this site                          | Ours                                  |
+| What                                                       | Source                                                          | License                               |
+| ---------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
+| Geometry (the street, everything on it, and the skyline)   | Built in code by `build.py` and the modules it places           | Ours                                  |
+| Materials, and the drawings behind painted signs and bills | Procedural Blender node trees and drawings made in code         | Ours                                  |
+| Lighting, baked textures, skyline and reflection panoramas | Rendered and baked from our scene with Cycles                   | Ours                                  |
+| Stills                                                     | Frames of the live web scene, captured by `mise run screenshot` | Ours                                  |
+| Script lettering, on neon, shops, and labels               | Pacifico (Vernon Adams), converted to outlines                  | SIL OFL 1.1, `fonts/Pacifico-OFL.txt` |
+| Block lettering, on neon, shops, and labels                | Teko SemiBold (Indian Type Foundry), converted to outlines      | SIL OFL 1.1, `fonts/Teko-OFL.txt`     |
+| Rain, ripples, haze, mist, steam                           | three.js shaders written for this site                          | Ours                                  |
 
 The fonts came from the `@fontsource/pacifico` and `@fontsource/teko` npm
 packages and were converted from WOFF to TTF with fontTools. The OFL allows

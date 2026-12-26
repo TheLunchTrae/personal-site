@@ -40,13 +40,6 @@ class Tree:
         self.set(n, 1, b)
         return n.outputs[0]
 
-    def math3(self, op, a, b, c):
-        n = self.node("ShaderNodeMath", operation=op)
-        self.set(n, 0, a)
-        self.set(n, 1, b)
-        self.set(n, 2, c)
-        return n.outputs[0]
-
     def add(self, a, b):
         return self.math("ADD", a, b)
 
@@ -128,7 +121,19 @@ class Tree:
     def principled(self, **inputs):
         return self.node("ShaderNodeBsdfPrincipled", inputs=inputs)
 
-    def output(self, shader):
+    def output(self, shader, bounced=None):
+        """Finishes the material. `bounced` is a color, or a plainer shader, that light sees
+        after its first bounce, where a detailed one costs most of a bake and shows nothing."""
+        if bounced is not None:
+            if not getattr(bounced, "type", None) == "SHADER":
+                plain = self.node("ShaderNodeBsdfDiffuse")
+                self.set(plain, "Color", bounced)
+                bounced = plain.outputs[0]
+            both = self.node("ShaderNodeMixShader")
+            self.link(self.gt(self.node("ShaderNodeLightPath").outputs["Ray Depth"], 0.5), both.inputs[0])
+            self.link(shader, both.inputs[1])
+            self.link(bounced, both.inputs[2])
+            shader = both.outputs[0]
         out = self.node("ShaderNodeOutputMaterial")
         self.link(shader, out.inputs["Surface"])
         return out

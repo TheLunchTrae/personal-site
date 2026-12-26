@@ -6,7 +6,6 @@ import random
 
 import bmesh
 import bpy
-import materials as M
 import numpy as np
 import sculpt as S
 import shapes
@@ -203,7 +202,7 @@ def _material():
     t.set(bump, "Height", height)
     bsdf = t.principled(**{"Base Color": tone, "Roughness": rough})
     t.set(bsdf, "Normal", bump.outputs["Normal"])
-    t.output(bsdf.outputs[0])
+    t.output(bsdf.outputs[0], bounced=rgba("#4b443b"))
     return mat
 
 
