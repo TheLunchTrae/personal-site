@@ -323,8 +323,9 @@ const FRAGMENT_BODY = /* glsl */ `
     #ifdef CLOSE_UP
       #ifdef STANDING_WATER
         // Water lies level, whatever the mesh under it does between its corners.
-        float standing = 1.0 - smoothstep(0.03, 0.09, surface.g);
+        float standing = 1.0 - smoothstep(0.03, 0.14, surface.g);
         normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), standing));
+        roughness = mix(roughness, 0.012, standing);
       #endif
       vec3 bump = bumped(normal, roughness);
       float evenness = length(bump);
@@ -336,7 +337,9 @@ const FRAGMENT_BODY = /* glsl */ `
         // but not across it, where it would glitter. A film of water evens it.
         float slant = 1.0 - smoothstep(0.1, 0.7, facing);
         normal = normalize(mix(normal, flatNormal, (0.35 + 0.35 * slant) * (1.0 - standing)));
-        scatter = 2.0 * scatter + 0.004 * slant * (1.0 - standing);
+        // Its bumps then scatter evenly: how much the image averages them is too
+        // coarse a measure on stone this smooth, and draws patches on it.
+        scatter = 0.009 * pow(1.0 - standing, 4.0);
       #endif
       roughness = min(pow(pow(roughness, 4.0) + scatter, 0.25), 1.0);
       #ifdef STANDING_WATER
@@ -357,6 +360,10 @@ const FRAGMENT_BODY = /* glsl */ `
       float open = clamp(pow(facing + surface.r, exp2(-16.0 * roughness - 1.0)) - 1.0 + surface.r, 0.0, 1.0);
       // A bump can lean a reflection into the surface itself, which is dark.
       open *= smoothstep(-0.25, 0.1, dot(mirrored, flatNormal));
+      #ifdef STANDING_WATER
+        // Where water climbs a stone it curves, and mirrors the dark beside it.
+        open *= 1.0 - 3.2 * standing * (1.0 - standing);
+      #endif
       shine = (seen * reflectedShare(reflectance, roughness, facing) + highlights(normal, dir, reflectance, roughness)) * open;
     #else
       vec3 reflected;
