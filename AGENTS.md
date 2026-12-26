@@ -193,7 +193,7 @@ version-numbered names.
 The site is a Next.js App Router project exported as static files
 (`output: "export"`) and served by GitHub Pages, so it has no runtime server:
 use only features that the
-[static export guide](node_modules/next/dist/docs/01-app/02-guides/static-exports.md)
+[static export guide](node_modules/next/dist/docs/app/guides/static-exports.md)
 supports. Read the installed Next.js docs in `node_modules/next/dist/docs/`
 before using an unfamiliar Next.js API.
 
@@ -241,7 +241,8 @@ module bindings immutable.
   `scripts/personal-content.mjs`. Check a change to it by hand.
 - A behavior change needs a test that fails without it. Tests run with
   `bun test` (`mise run ts:test`); write them with `node:test` and
-  `node:assert`, and put each `*.test.ts` file next to the module it covers.
+  `node:assert`, start each with `await test(…)`, and put each `*.test.ts` file
+  next to the module it covers.
 
 ## 3D Work
 

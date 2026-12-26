@@ -429,11 +429,11 @@ function constructsCollection(node) {
 }
 
 /**
- * The `bun:test` export at the root of a member chain: a named import, a
- * member of a namespace import, or a global that `bun-types/test-globals`
- * declares and no binding shadows.
+ * The test runner's export at the root of a member chain, from `node:test` or
+ * `bun:test`: a named, default, or namespace import, or a global that
+ * `bun-types/test-globals` declares and no binding shadows.
  */
-function bunTestExport(node, sourceCode) {
+function testRunnerExport(node, sourceCode) {
   let root = unwrapExpression(node);
   let firstMember;
   while (root?.type === 'MemberExpression') {
@@ -445,8 +445,12 @@ function bunTestExport(node, sourceCode) {
   }
 
   const binding = importedBinding(root, sourceCode);
-  if (binding?.module === 'bun:test') {
-    return binding.name === '*' && firstMember !== undefined ? memberName(firstMember, sourceCode) : binding.name;
+  if (binding?.module === 'bun:test' || binding?.module === 'node:test') {
+    if (binding.name === '*' && firstMember !== undefined) {
+      return memberName(firstMember, sourceCode);
+    }
+    // The default export of node:test is `test` itself.
+    return binding.name === 'default' ? 'test' : binding.name;
   }
 
   return isUnboundIdentifier(root, root.name, sourceCode) ? root.name : undefined;
@@ -645,14 +649,14 @@ const noExcludedTests = {
 
     return {
       CallExpression(node) {
-        if (skippedTestRegistrars.has(bunTestExport(node.callee, sourceCode))) {
+        if (skippedTestRegistrars.has(testRunnerExport(node.callee, sourceCode))) {
           context.report({ node, messageId: 'disabled' });
         }
       },
       MemberExpression(node) {
         const name = memberName(node, sourceCode);
         const messageId = name === 'only' ? 'focused' : disablingTestModifiers.has(name) ? 'disabled' : undefined;
-        if (messageId !== undefined && testRegistrars.has(bunTestExport(node.object, sourceCode))) {
+        if (messageId !== undefined && testRegistrars.has(testRunnerExport(node.object, sourceCode))) {
           context.report({ node, messageId });
         }
       },

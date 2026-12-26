@@ -179,7 +179,7 @@ const { values, positionals } = parseArgs({
 });
 const [target] = positionals;
 if (target === undefined) {
-  fail('name a page, such as /about/, or a scene in art/.');
+  fail('name a page, such as /, or a scene in art/.');
 }
 if (!env['CHROME_PATH']) {
   fail('set CHROME_PATH to a Chrome or Chromium executable.');

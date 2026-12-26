@@ -61,10 +61,9 @@ script as root; it needs `npm` and `uv`.
 
 ## My own writing
 
-The words on the site that are mine live in Markdown under `content/`, which
-agents change only with my explicit permission;
-[AGENTS.md](../AGENTS.md#traes-own-writing) has the rule. Each tool enforces
-what it can:
+`content/` is reserved for my own writing, which agents change only with my
+explicit permission; [AGENTS.md](../AGENTS.md#traes-own-writing) has the rule.
+Each tool enforces what it can:
 
 - Claude Code: an `ask` rule in `.claude/settings.json` prompts before Claude's
   file tools change a file there, in every permission mode, auto and bypass
