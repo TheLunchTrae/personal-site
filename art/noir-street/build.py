@@ -13,6 +13,7 @@ Blender is Z-up; the glTF export turns it Y-up, so Blender +Y (away from the
 camera) becomes three.js -Z. The machine stands at the origin and matches the
 dimensions gumball-scene.ts expects. The corner around it is modeled closer than
 the rest, in modules of its own: cobbles.py, pillar.py, and gumball_machine.py.
+shapes.py has the parts they share.
 
 Every mesh carries a "bake" tag:
 - An atlas named in scene.json: baked, exported.
@@ -35,6 +36,7 @@ import handbills
 import materials as M
 import pillar as concrete_pillar
 import sculpt
+import shapes
 from mathutils import Matrix, Vector
 from nodes import rgba
 from workspace import Workspace
@@ -82,9 +84,6 @@ def mesh_object(name, bm, material=None, bake=None):
     if bake is not None:
         obj["bake"] = bake
     return link(obj)
-
-
-finished = gumball_machine.finished
 
 
 def box(bm, center, size, drop=()):
@@ -506,7 +505,7 @@ def pillar(mats):
     """The concrete pillar beside the machine, and the lamp it carries out over it."""
     px, py, w = PILLAR
     paper = handbills.paper(text_mesh, Workspace("noir-street").out / "handbills.png")
-    concrete_pillar.pillar((px, py), w, finished, mats["iron"], paper)
+    concrete_pillar.pillar((px, py), w, shapes.finished, mats["iron"], paper)
     wall = Vector((px + 0.32, py - w / 2, 3.1))
     lamp_at = Vector((px + 0.45, py - w / 2 - 0.85, 3.55))
     bm = bmesh.new()
@@ -521,14 +520,14 @@ def pillar(mats):
         rise = math.sin(min(t / 0.72, 1.0) * math.pi / 2)
         drop = max(0.0, (t - 0.72) / 0.28)
         neck.append((wall.x + out.x * t, wall.y - 0.03 + (out.y + 0.03) * (t**0.8), 3.12 + 0.68 * rise - 0.13 * drop * drop))
-    concrete_pillar.tube(bm, neck, 0.019, 14)
+    shapes.tube(bm, neck, 0.019, 14)
     for dz in (-0.13, 0.13):
         lathe(bm, [(0.0, 0.0), (0.016, 0.0), (0.014, 0.01), (0.0, 0.012)], segments=8, center=(wall.x + 0.055, wall.y - 0.034, 3.1 + dz))
         lathe(bm, [(0.0, 0.0), (0.016, 0.0), (0.014, 0.01), (0.0, 0.012)], segments=8, center=(wall.x - 0.055, wall.y - 0.034, 3.1 + dz))
     # The hood: a spun shade with a rolled lip under a collar.
     shade = [(0.0, 0.17), (0.034, 0.168), (0.045, 0.15), (0.045, 0.1), (0.056, 0.092), (0.072, 0.084), (0.13, 0.056), (0.2, 0.008), (0.26, -0.058), (0.292, -0.108), (0.302, -0.114), (0.302, -0.126), (0.29, -0.128), (0.27, -0.09), (0.19, -0.012), (0.1, 0.03), (0.0, 0.04)]
     lathe(bm, shade, segments=56, center=lamp_at)
-    lamp = finished("PillarLamp", bm, mats["iron"])
+    lamp = shapes.finished("PillarLamp", bm, mats["iron"])
     lamp["bake"] = "Pillar"
     sculpt.unfold(lamp)
     sculpt.fit(lamp, (0.865, 0.34), (0.996, 0.6))

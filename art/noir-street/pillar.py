@@ -9,6 +9,7 @@ import bpy
 import materials as M
 import numpy as np
 import sculpt as S
+import shapes
 from mathutils import Matrix, Vector
 from nodes import Tree, rgba
 
@@ -346,24 +347,6 @@ def _handbills(add, w, posters):
         S.fit(bill, (0.813 + (i % 2) * 0.093, low), (0.901 + (i % 2) * 0.093, low + 0.123))
 
 
-def tube(bm, points, radius, segments=10):
-    """A pipe through a line of points."""
-    points = [Vector(p) for p in points]
-    rings = []
-    side = None
-    for i, p in enumerate(points):
-        ahead = (points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)]).normalized()
-        side = ahead.orthogonal().normalized() if side is None else (side - ahead * side.dot(ahead)).normalized()
-        up = ahead.cross(side)
-        r = radius(i / (len(points) - 1)) if callable(radius) else radius
-        rings.append([bm.verts.new(p + (side * math.cos(a) + up * math.sin(a)) * r) for a in (2 * math.pi * k / segments for k in range(segments))])
-    for a, b in zip(rings, rings[1:]):
-        for k in range(segments):
-            bm.faces.new([a[k], a[(k + 1) % segments], b[(k + 1) % segments], b[k]])
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
-
-
 def pillar(at, w, add, iron, posters):
     """Builds the pillar's parts at (x, y). add(name, bmesh, material) makes one part."""
     px, py = at
@@ -391,20 +374,20 @@ def pillar(at, w, add, iron, posters):
     for x, y, low_z, high_z in ((h - 0.085, -h + 0.075, 1.5, 2.45), (h - 0.15, -h + 0.06, 1.6, 2.4), (-h + 0.06, -h + 0.055, 2.3, 3.1), (-h + 0.15, -h + 0.05, 2.4, 3.05), (h - 0.06, -h + 0.058, 3.1, 4.25), (h - 0.16, -h + 0.05, 3.2, 4.1)):
         points = [(x + rnd.uniform(-0.004, 0.004), y + rnd.uniform(-0.004, 0.004), low_z + (high_z - low_z) * k / 40) for k in range(41)]
         # The ribs that key a bar into concrete.
-        tube(bm, [points[0]] + [tuple(Vector(points[k // 4]).lerp(Vector(points[min(k // 4 + 1, 40)]), (k % 4) / 4)) for k in range(160)], lambda t: 0.0095 + 0.002 * (math.sin(t * 280) > 0.55), 9)
+        shapes.tube(bm, [points[0]] + [tuple(Vector(points[k // 4]).lerp(Vector(points[min(k // 4 + 1, 40)]), (k % 4) / 4)) for k in range(160)], lambda t: 0.0095 + 0.002 * (math.sin(t * 280) > 0.55), 9)
     for z in (1.78, 2.03, 2.27):
-        tube(bm, [(h - 0.3, -h + 0.052, z), (h - 0.1, -h + 0.05, z + 0.004), (h - 0.058, -h + 0.062, z), (h - 0.05, -h + 0.1, z - 0.004), (h - 0.052, -h + 0.3, z)], 0.0045, 7)
+        shapes.tube(bm, [(h - 0.3, -h + 0.052, z), (h - 0.1, -h + 0.05, z + 0.004), (h - 0.058, -h + 0.062, z), (h - 0.05, -h + 0.1, z - 0.004), (h - 0.052, -h + 0.3, z)], 0.0045, 7)
     for z in (3.42, 3.68, 3.94):
-        tube(bm, [(h - 0.34, -h + 0.052, z), (h - 0.1, -h + 0.05, z - 0.005), (h - 0.058, -h + 0.062, z), (h - 0.05, -h + 0.1, z + 0.004), (h - 0.052, -h + 0.3, z)], 0.0045, 7)
+        shapes.tube(bm, [(h - 0.34, -h + 0.052, z), (h - 0.1, -h + 0.05, z - 0.005), (h - 0.058, -h + 0.062, z), (h - 0.05, -h + 0.1, z + 0.004), (h - 0.052, -h + 0.3, z)], 0.0045, 7)
     for z in (2.6, 2.84):
-        tube(bm, [(-h + 0.32, -h + 0.052, z), (-h + 0.1, -h + 0.05, z + 0.005), (-h + 0.058, -h + 0.062, z), (-h + 0.052, -h + 0.3, z)], 0.0045, 7)
+        shapes.tube(bm, [(-h + 0.32, -h + 0.052, z), (-h + 0.1, -h + 0.05, z + 0.005), (-h + 0.058, -h + 0.062, z), (-h + 0.052, -h + 0.3, z)], 0.0045, 7)
     parts.append(add("Rebar", bm, _rusty()))
 
     # Conduit up the face to the lamp, held by saddles.
     bm = bmesh.new()
     x = 0.32
     face = -h - 0.018
-    tube(bm, [(-0.52, face, 0.86), (-0.52, face, 3.02), (-0.505, face, 3.07), (-0.46, face, 3.09), (x - 0.07, face, 3.09)], 0.013, 12)
+    shapes.tube(bm, [(-0.52, face, 0.86), (-0.52, face, 3.02), (-0.505, face, 3.07), (-0.46, face, 3.09), (x - 0.07, face, 3.09)], 0.013, 12)
     for z in (1.05, 2.42, 2.95):
         transform = Matrix.Translation((-0.52, face + 0.012, z))
         tmp = bmesh.new()

@@ -25,6 +25,7 @@ import sys
 import time
 
 import bpy
+import numpy as np
 import workspace
 
 # How far off something can be, in meters, and still shut out a close surface's reflections.
@@ -52,10 +53,26 @@ def join_atlas(name):
     return obj
 
 
+def weigh(mesh):
+    """Scales each face's place in the layout by its "texels" attribute."""
+    weights = mesh.attributes.get("texels")
+    if weights is None:
+        return
+    weight = np.empty(len(mesh.polygons), dtype=np.float32)
+    weights.data.foreach_get("value", weight)
+    corners = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_total", corners)
+    uv = np.empty(len(mesh.loops) * 2, dtype=np.float32)
+    mesh.uv_layers["Bake"].data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * np.repeat(np.where(weight > 0, weight, 1), corners)[:, None]
+    mesh.uv_layers["Bake"].data.foreach_set("uv", uv.ravel())
+
+
 def unwrap(obj):
     """Lays the mesh out in a layer named Bake. A mesh marked "unwrapped" brings its
-    own, and one marked "laid_out" brings islands that only need packing. Other
-    layers stay, for the materials that read them."""
+    own, and one marked "laid_out" brings islands that only need packing: every
+    surface gets texels by its size, times the faces' "texels" attribute where one
+    is above 0. Other layers stay, for the materials that read them."""
     layers = obj.data.uv_layers
     if "Bake" not in layers:
         layers.new(name="Bake")
@@ -69,7 +86,12 @@ def unwrap(obj):
     if "laid_out" in obj:
         bpy.ops.uv.select_all(action="SELECT")
         bpy.ops.uv.average_islands_scale()
-        bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=0.0012, shape_method="CONCAVE")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        weigh(obj.data)
+        bpy.ops.object.mode_set(mode="EDIT")
+        # Close packing takes too long for the thousands of rectangles in a wall, and gains nothing there.
+        shape, margin = ("AABB", 0.0005) if obj["laid_out"] == "rectangles" else ("CONCAVE", 0.0012)
+        bpy.ops.uv.pack_islands(udim_source="CLOSEST_UDIM", rotate=True, margin_method="FRACTION", margin=margin, shape_method=shape)
         bpy.ops.object.mode_set(mode="OBJECT")
         return
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.002, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)

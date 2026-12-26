@@ -53,5 +53,6 @@ browser reports: Low for software renderers, small touch screens, and devices
 with 4 GB of memory or less; High for GPUs it can name as strong with 8 GB or
 more; Medium otherwise.
 The presets differ in atlas size (1024, 2048, 4096), the ground's reflections
-(the probe on Low, a mirror at half size on Medium and full size on High),
+(the probe on Low, a mirror at three quarters of the screen's size on Medium and one and a half
+times it on High),
 skyline width, rain and ripple counts, pixel ratio, and multisampling.
