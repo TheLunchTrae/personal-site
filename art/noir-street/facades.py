@@ -363,10 +363,10 @@ def pendant(w, x, y, z, drop, glow, lamp):
     """A lamp on a cord: a shade, dark outside and bright within, over a bulb."""
     bm = w.part("inside")
     first = len(bm.faces)
-    shapes.lathe(bm, [(0.15, 0.0), (0.09, 0.075), (0.03, 0.11), (0.008, 0.13), (0.006, drop)], Matrix.Translation((x, y, z)), 12)
+    shapes.lathe(bm, [(0.15, 0.0), (0.09, 0.075), (0.03, 0.11), (0.008, 0.13), (0.006, drop)], Matrix.Translation((x, y, z)), 12, caps=False)
     w.paint(first, "#3c5a48", glow, lamp)
     first = len(bm.faces)
-    shapes.lathe(bm, [(0.0, -0.045), (0.035, -0.03), (0.05, 0.005), (0.14, 0.004)], Matrix.Translation((x, y, z)), 12)
+    shapes.lathe(bm, [(0.0, -0.045), (0.035, -0.03), (0.05, 0.005), (0.14, 0.004)], Matrix.Translation((x, y, z)), 12, caps=False)
     w.paint(first, "#ffe2b0", 5.0 if glow > 0 else 0.05, lamp, 1.0)
 
 
@@ -881,7 +881,8 @@ def playbill(w, x, z, wide, text_mesh, glow, lamp):
 
 
 def show_card(w, x, z, shop, text_mesh, lamp):
-    """A hand-lettered price card, leaning in the window."""
+    """A hand-lettered price card, leaning in the window. Its layers stand far enough
+    apart to keep their order when the web files round their corners."""
     stage = w.part("inside")
     glow = max(shop.glow, 0.1)
     lean = Matrix.Translation((x + 0.12, 0.16, z)) @ Matrix.Rotation(-0.185, 4, "X")
@@ -897,16 +898,16 @@ def show_card(w, x, z, shop, text_mesh, lamp):
 
     def write(text, size, up):
         word = text_mesh(text, "Teko", size, fine=False)
-        word.data.transform(lean @ Matrix.Translation((0, -0.003, up)) @ word.matrix_world.to_3x3().to_4x4())
+        word.data.transform(lean @ Matrix.Translation((0, -0.008, up)) @ word.matrix_world.to_3x3().to_4x4())
         S.unfold(word)
         stage.from_mesh(word.data)
         bpy.data.objects.remove(word)
 
     lay(lambda: plate(-0.13, 0.13, 0.0, 0.34, 0.0), "#cdbb90", 0.9)
-    lay(lambda: plate(-0.118, 0.118, 0.245, 0.328, 0.0015), ink, 0.9)
+    lay(lambda: plate(-0.118, 0.118, 0.245, 0.328, 0.004), ink, 0.9)
     lay(lambda: write(w.rnd.choice(("SALE", "NEW", "TODAY", "BEST")), 0.085, 0.287), "#cdbb90", 0.9)
     lay(lambda: write(w.rnd.choice(("10¢", "25¢", "50¢", "$1", "$2")), 0.17, 0.14), ink, 0.9)
-    lay(lambda: plate(-0.08, 0.08, 0.034, 0.042, 0.0015), ink, 0.9)
+    lay(lambda: plate(-0.08, 0.08, 0.034, 0.042, 0.004), ink, 0.9)
 
 
 def doorway(w, x0, x1, shop, lamp, s0, s1):
@@ -1058,12 +1059,15 @@ def sign_lamp(w, x, z, power=14, root=0.29):
     neck = [(x, -root - 0.42 * math.sin(t * math.pi * 0.62), z + 0.02 + 0.2 * math.sin(t * math.pi)) for t in (k / 9 for k in range(10))]
     shapes.tube(bm, neck, 0.011, 7)
     tip = Matrix.Translation(neck[-1]) @ Matrix.Rotation(-0.75, 4, "X")
-    shapes.lathe(bm, [(0.0, 0.03), (0.03, 0.025), (0.035, -0.01), (0.1, -0.075), (0.105, -0.075), (0.105, -0.082), (0.1, -0.08)], tip, 16)
-    # White enamel lines the shade, and the bulb lights it.
+    shapes.lathe(bm, [(0.0, 0.03), (0.03, 0.025), (0.035, -0.01), (0.1, -0.075), (0.105, -0.075), (0.105, -0.082), (0.1, -0.08)], tip, 24, caps=False)
+    # White enamel lines the shade, clear of it so that rounding cannot cross them. The bulb
+    # lights it less toward the rim, ring by ring.
     inner = w.part("inside")
-    first = len(inner.faces)
-    shapes.lathe(inner, [(0.1, -0.08), (0.085, -0.062), (0.05, -0.034), (0.02, -0.02)], tip, 16)
-    w.paint(first, "#ffd9a0", 2.6, w.lamp_at(x, 0, z), 1.0)
+    lining = [(0.1, -0.081), (0.091, -0.076), (0.08, -0.069), (0.068, -0.06), (0.056, -0.051), (0.044, -0.043), (0.02, -0.034)]
+    for ring, glow in zip(zip(lining, lining[1:]), (0.55, 0.75, 1.0, 1.4, 1.9, 2.6)):
+        first = len(inner.faces)
+        shapes.lathe(inner, ring, tip, 24, caps=False)
+        w.paint(first, "#ffd9a0", glow, w.lamp_at(x, 0, z), 1.0)
     first = len(inner.faces)
     shapes.lathe(inner, [(0.0, -0.085), (0.026, -0.075), (0.032, -0.05), (0.02, -0.025)], tip, 10)
     w.paint(first, "#ffe0a8", 9.0, w.lamp_at(x, 0, z), 1.0)

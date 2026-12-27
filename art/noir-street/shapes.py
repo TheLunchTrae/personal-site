@@ -80,8 +80,9 @@ def curve(points, steps=6):
     return out + [points[-1]]
 
 
-def lathe(bm, profile, at=None, segments=72, wave=None):
-    """Turns (radius, z) points about z. `wave` takes (angle, step along the profile) and scales the radius."""
+def lathe(bm, profile, at=None, segments=72, wave=None, caps=True):
+    """Turns (radius, z) points about z. `wave` takes (angle, step along the profile) and scales
+    the radius, and `caps` closes the ends."""
     at = at or Matrix.Identity(4)
     rings = []
     last = max(len(profile) - 1, 1)
@@ -93,7 +94,7 @@ def lathe(bm, profile, at=None, segments=72, wave=None):
             size = r * (wave(a, i / last) if wave else 1)
             ring.append(at @ Vector((size * math.cos(a), size * math.sin(a), z)))
         rings.append(ring)
-    skin(bm, rings)
+    skin(bm, rings, cap_low=caps, cap_high=caps)
 
 
 def block(bm, center, size, bevel, at=None, segments=3):
