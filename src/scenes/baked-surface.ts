@@ -65,6 +65,10 @@ export class GroundMirror {
   readonly matrix: THREE.IUniform<unknown>;
   /** The height of the mirror's view one meter out, which turns angles into texels. */
   readonly span: THREE.IUniform<number> = { value: 1 };
+  /** How deep in the mirror's view each texel lies. */
+  readonly depth: THREE.DepthTexture;
+  /** What turns that depth, times the distance to the ground, into how much of a reflected ray lies past the ground. */
+  readonly past: THREE.IUniform<number> = { value: 0 };
   private readonly view = new THREE.PerspectiveCamera();
   private readonly reflector: Reflector;
   private readonly material: THREE.ShaderMaterial;
@@ -84,6 +88,8 @@ export class GroundMirror {
     // Reflector mirrors in its own z = 0 plane, so this lays it flat.
     this.reflector.rotation.x = -Math.PI / 2;
     this.reflector.updateMatrixWorld();
+    this.depth = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    this.reflector.getRenderTarget().depthTexture = this.depth;
     this.texture = this.reflector.getRenderTarget().texture;
     this.texture.generateMipmaps = true;
     this.texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -122,6 +128,11 @@ export class GroundMirror {
     // The reflector draws its mirror image when a scene is about to draw it. It is
     // never in the scene itself: the baked ground shows the image instead.
     this.reflector.onBeforeRender(renderer, scene, view, this.reflector.geometry, this.material, new THREE.Group());
+    // The reflector leans its near plane onto the ground, which makes a texel's
+    // depth its height over its distance, times a constant. The eye, its image
+    // below the ground, and what it sees make similar triangles, so the same
+    // number gives the part of the way that lies past the ground.
+    this.past.value = -2 / this.reflector.getReflectionCamera(view).projectionMatrix.elements[14];
     for (const [{ color }, power] of this.lamps) {
       color.multiplyScalar(1 / power);
     }
@@ -133,6 +144,7 @@ export class GroundMirror {
   dispose(): void {
     this.reflector.geometry.dispose();
     this.reflector.dispose();
+    this.depth.dispose();
   }
 }
 
@@ -199,6 +211,8 @@ const FRAGMENT_HEAD = /* glsl */ `
   uniform sampler2D mirrorMap;
   uniform mat4 mirrorMatrix;
   uniform float mirrorSpan;
+  uniform highp sampler2D mirrorDepth;
+  uniform float mirrorPast;
   uniform float time;
   #ifdef CLOSE_UP
     uniform vec3 lampAt[CLOSE_UP];
@@ -281,6 +295,13 @@ const FRAGMENT_HEAD = /* glsl */ `
     // Rough ground draws a light out into a streak toward the viewer, so the
     // smear is as tall as on any surface but only as wide as the ground tilts.
     float smeared = min(smear(roughness) / mirrorSpan, 0.5);
+    // What stands on the ground shows sharp at its foot, and what is far above it
+    // blurs, since a tilted ray strays further the longer it runs.
+    float past = 0.0;
+    for (int i = 0; i < 6; i++) {
+      past += textureLod(mirrorDepth, at + vec2(0.0, (float(i) - 2.5) / 6.0 * smeared), 0.0).r;
+    }
+    smeared *= clamp(past / 6.0 * mirrorPast / gl_FragCoord.w, 0.02, 1.0);
     // Never finer than a few texels, or the edges of a sharp image show its steps.
     float tall = max(smeared, 2.5 / size.y);
     float texels = smeared * size.y;
@@ -430,7 +451,7 @@ const FRAGMENT_BODY = /* glsl */ `
         // Its bumps then scatter evenly: how much the image averages them is too
         // coarse a measure on stone this smooth, and draws patches on it. The
         // film on it thickens toward the water, and evens them out.
-        scatter = mix(0.005, 0.009, smoothstep(0.17, 0.34, surface.g));
+        scatter = mix(0.002, 0.009, smoothstep(0.17, 0.34, surface.g));
       #endif
       roughness = min(pow(pow(roughness, 4.0) + scatter, 0.25), 1.0);
       #ifdef TINTED
@@ -444,7 +465,7 @@ const FRAGMENT_BODY = /* glsl */ `
           vec3 level = normalize(vec3(ring.x, 1.0, ring.y));
           // Rings too far off to see still break up what it mirrors, so a lamp
           // in a distant puddle is a soft streak rather than a cut-out.
-          float ruffled = mix(0.012, 0.16, smoothstep(3.0, 9.0, distance));
+          float ruffled = mix(0.055, 0.18, smoothstep(1.5, 8.0, distance));
           shine = mix(shine, shineOf(level, vec3(0.0, 1.0, 0.0), dir, reflectance, ruffled, surface.r), standing);
         }
       #endif
@@ -692,6 +713,8 @@ export function bakedSurface(
       mirrorMap: { value: ground?.texture ?? null },
       mirrorMatrix: ground?.matrix ?? { value: new THREE.Matrix4() },
       mirrorSpan: ground?.span ?? { value: 1 },
+      mirrorDepth: { value: ground?.depth ?? null },
+      mirrorPast: ground?.past ?? { value: 0 },
       lampAt: { value: close?.lamps.map((lamp) => lamp.at) },
       lampColor: { value: close?.lamps.map((lamp) => lamp.color) },
       lampSize: { value: close?.lamps.map((lamp) => lamp.size) },
