@@ -284,8 +284,9 @@ const HAZE_FRAGMENT = /* glsl */ `
   varying float vEdge;
   varying float vDepth;
   void main() {
-    // Brightest under the lantern and through the cone's middle, fading with distance.
-    float glow = pow(vHeight, 1.6) * pow(vEdge, 3.0) * exp(-0.035 * vDepth);
+    // Brightest under the lantern and through the cone's middle, fading with distance
+    // and as the camera comes up to it, so that walking in or out of one shows no edge.
+    float glow = pow(vHeight, 1.6) * pow(vEdge, 3.0) * exp(-0.035 * vDepth) * smoothstep(0.3, 2.5, vDepth);
     gl_FragColor = vec4(color * glow * opacity, 1.0);
     #include <colorspace_fragment>
   }
@@ -462,6 +463,8 @@ export class NoirStreet {
   private readonly steam: THREE.Sprite[] = [];
   /** Rain, ripples, mist, and steam: the layers the Effects switch hides. */
   private readonly weather = new THREE.Group();
+  /** The lamps' light in the wet air. A camera below the ground would look up through it. */
+  private readonly haze = new THREE.Group();
   private readonly environment: THREE.WebGLRenderTarget;
   /** The images disposeTree can't reach, since only shaders hold them. */
   private readonly images: THREE.Texture[];
@@ -511,7 +514,7 @@ export class NoirStreet {
     });
     this.mirror =
       this.settings.mirror > 0
-        ? new GroundMirror([...ground, this.weather], this.lamps, this.settings.mirrorSamples)
+        ? new GroundMirror([...ground, this.weather, this.haze], this.lamps, this.settings.mirrorSamples)
         : null;
     const glass = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#ffd49a').multiplyScalar(2.2),
@@ -584,7 +587,7 @@ export class NoirStreet {
     globe.removeFromParent();
     this.machine = { crank, gums, gumRadius };
     scene.add(this.root);
-    this.root.add(this.weather);
+    this.root.add(this.weather, this.haze);
     this.root.add(backdropDome(textures.backdrop));
     this.wormGlow = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -831,7 +834,7 @@ export class NoirStreet {
       cone.scale.set(radius, y, radius);
       cone.position.set(x, y / 2, z);
       cone.renderOrder = 2;
-      this.root.add(cone);
+      this.haze.add(cone);
     }
     // The headlamps' beams, from each lamp to about where they meet the ground.
     const reach = 6;
@@ -841,7 +844,7 @@ export class NoirStreet {
       beam.position.copy(at).addScaledVector(aim, reach / 2);
       beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), aim);
       beam.renderOrder = 2;
-      this.root.add(beam);
+      this.haze.add(beam);
     }
   }
 

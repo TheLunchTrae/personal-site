@@ -58,6 +58,29 @@ type Lamps = ReadonlyMap<THREE.MeshBasicMaterial | THREE.SpriteMaterial, number>
  */
 const MIRROR_REACH = 2.4;
 
+/**
+ * How many times wider it is. Rough ground averages so much of the mirror's
+ * image that a lamp crossing its edge would light or darken the whole street at
+ * once, so lamps fade out over the part that is wider than the screen.
+ */
+const MIRROR_WIDTH = 1.3;
+
+const EDGES_VERTEX = /* glsl */ `
+  varying vec2 vAt;
+  void main() {
+    vAt = uv;
+    gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
+  }
+`;
+
+const EDGES_FRAGMENT = /* glsl */ `
+  varying vec2 vAt;
+  void main() {
+    vec2 inside = smoothstep(vec2(0.0), vec2(0.5 - 0.5 / MIRROR_WIDTH, 0.08), min(vAt, 1.0 - vAt));
+    gl_FragColor = vec4(vec3(inside.x * inside.y), 1.0);
+  }
+`;
+
 /** How many times brighter a lit room is than the screen shows it. */
 const ROOM_POWER = 3.5;
 
@@ -77,6 +100,21 @@ export class GroundMirror {
   private readonly view = new THREE.PerspectiveCamera();
   private readonly reflector: Reflector;
   private readonly material: THREE.ShaderMaterial;
+  /** Drawn over the mirror's image last, to fade it out toward its edges. */
+  private readonly edges = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.ShaderMaterial({
+      vertexShader: EDGES_VERTEX,
+      fragmentShader: EDGES_FRAGMENT,
+      defines: { MIRROR_WIDTH },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.SrcColorFactor,
+    }),
+  );
   /** Off while the mirror draws: the ground, which would hide the rest from below, and layers it can skip. */
   private readonly hidden: readonly THREE.Object3D[];
   private readonly lamps: Lamps;
@@ -105,12 +143,14 @@ export class GroundMirror {
     }
     this.material = material;
     this.matrix = matrix;
+    this.edges.frustumCulled = false;
+    this.edges.renderOrder = Infinity;
   }
 
   /** Sizes the image for a camera's view of this many pixels. */
   setSize(width: number, height: number): void {
-    const tall = height * MIRROR_REACH;
-    this.reflector.getRenderTarget().setSize(Math.max(1, Math.round(width)), Math.max(1, Math.round(tall)));
+    const [wide, tall] = [width * MIRROR_WIDTH, height * MIRROR_REACH];
+    this.reflector.getRenderTarget().setSize(Math.max(1, Math.round(wide)), Math.max(1, Math.round(tall)));
   }
 
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
@@ -120,7 +160,7 @@ export class GroundMirror {
     view.copy(camera, false);
     const reach = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * MIRROR_REACH;
     view.fov = THREE.MathUtils.radToDeg(Math.atan(reach)) * 2;
-    view.aspect = camera.aspect / MIRROR_REACH;
+    view.aspect = (camera.aspect * MIRROR_WIDTH) / MIRROR_REACH;
     view.updateProjectionMatrix();
     this.span.value = reach * 2;
     const shown = this.hidden.filter((object) => object.visible);
@@ -131,6 +171,7 @@ export class GroundMirror {
       color.multiplyScalar(power);
     }
     this.rooms.value = ROOM_POWER;
+    scene.add(this.edges);
     // The reflector draws its mirror image when a scene is about to draw it. It is
     // never in the scene itself: the baked ground shows the image instead.
     this.reflector.onBeforeRender(renderer, scene, view, this.reflector.geometry, this.material, new THREE.Group());
@@ -143,6 +184,7 @@ export class GroundMirror {
       color.multiplyScalar(1 / power);
     }
     this.rooms.value = 1;
+    scene.remove(this.edges);
     for (const object of shown) {
       object.visible = true;
     }
@@ -152,6 +194,8 @@ export class GroundMirror {
     this.reflector.geometry.dispose();
     this.reflector.dispose();
     this.depth.dispose();
+    this.edges.geometry.dispose();
+    this.edges.material.dispose();
   }
 }
 

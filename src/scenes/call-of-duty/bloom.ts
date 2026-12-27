@@ -4,6 +4,24 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
+/**
+ * Picks out what glows. It fades out toward the screen's edges: a lamp's glow
+ * reaches far across the picture, and would otherwise vanish all at once when
+ * the camera turns away from the lamp.
+ */
+const BRIGHT_FRAGMENT = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform float luminosityThreshold;
+  uniform float smoothWidth;
+  varying vec2 vUv;
+  void main() {
+    vec4 texel = texture2D(tDiffuse, vUv);
+    float bright = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, luminance(texel.rgb));
+    vec2 inside = smoothstep(vec2(0.0), vec2(0.09), min(vUv, 1.0 - vUv));
+    gl_FragColor = texel * bright * inside.x * inside.y;
+  }
+`;
+
 /** Draws a scene with a glow around whatever is brighter than white. */
 export class Bloom {
   private readonly renderer: THREE.WebGLRenderer;
@@ -19,7 +37,9 @@ export class Bloom {
     this.view = new RenderPass(scene, new THREE.PerspectiveCamera());
     this.composer.addPass(this.view);
     // Little but the neon and the lamps runs brighter than 1, so the threshold keeps the bloom on them.
-    this.composer.addPass(new UnrealBloomPass(size.clone(), 0.55, 0.45, 1.0));
+    const glow = new UnrealBloomPass(size.clone(), 0.55, 0.45, 1.0);
+    glow.materialHighPassFilter.fragmentShader = BRIGHT_FRAGMENT;
+    this.composer.addPass(glow);
     this.composer.addPass(new OutputPass());
     this.setSize(size.x, size.y);
   }
