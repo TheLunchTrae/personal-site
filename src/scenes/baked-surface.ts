@@ -58,6 +58,9 @@ type Lamps = ReadonlyMap<THREE.MeshBasicMaterial | THREE.SpriteMaterial, number>
  */
 const MIRROR_REACH = 2.4;
 
+/** How many times brighter a lit room is than the screen shows it. */
+const ROOM_POWER = 3.5;
+
 /** The scene mirrored in the ground, y = 0, redrawn for each frame's camera. */
 export class GroundMirror {
   readonly texture: THREE.Texture;
@@ -69,6 +72,8 @@ export class GroundMirror {
   readonly depth: THREE.DepthTexture;
   /** What turns that depth, times the distance to the ground, into how much of a reflected ray lies past the ground. */
   readonly past: THREE.IUniform<number> = { value: 0 };
+  /** How many times brighter window glass draws the room behind it. */
+  readonly rooms: THREE.IUniform<number> = { value: 1 };
   private readonly view = new THREE.PerspectiveCamera();
   private readonly reflector: Reflector;
   private readonly material: THREE.ShaderMaterial;
@@ -77,7 +82,7 @@ export class GroundMirror {
   private readonly lamps: Lamps;
 
   /**
-   * The screen can't show how bright lamps are, and doesn't need to. The mirror
+   * The screen can't show how bright lamps and lit rooms are, and doesn't need to. The mirror
    * does, since wet ground gives back only a little of their light and rough
    * ground spreads that into a long streak.
    */
@@ -125,6 +130,7 @@ export class GroundMirror {
     for (const [{ color }, power] of this.lamps) {
       color.multiplyScalar(power);
     }
+    this.rooms.value = ROOM_POWER;
     // The reflector draws its mirror image when a scene is about to draw it. It is
     // never in the scene itself: the baked ground shows the image instead.
     this.reflector.onBeforeRender(renderer, scene, view, this.reflector.geometry, this.material, new THREE.Group());
@@ -136,6 +142,7 @@ export class GroundMirror {
     for (const [{ color }, power] of this.lamps) {
       color.multiplyScalar(1 / power);
     }
+    this.rooms.value = 1;
     for (const object of shown) {
       object.visible = true;
     }
@@ -192,10 +199,12 @@ const PROBE_HEAD = /* glsl */ `
     return textureLod(probeMap, equirectangular(seen), log2(1.0 + smear(roughness) * texels)).rgb;
   }
 
-  // The panoramas hold light as a screen shows it, so lamps in them are no
-  // brighter than white. This gives them back some of what they lost.
+  // The panoramas and the baked surfaces hold light as a screen shows it, so
+  // lamps and lit windows in them are no brighter than white. This gives them
+  // back some of what they lost, up to where the live lamps take over.
   vec3 relit(vec3 shown) {
-    return shown / (1.2 - 0.85 * max(max(shown.r, shown.g), shown.b));
+    float peak = max(max(shown.r, shown.g), shown.b);
+    return shown * (peak < 1.0 ? 1.0 / (1.2 - 0.85 * peak) : max(1.0 / (0.35 * peak), 1.0));
   }
 
   float haze(float distance) {
@@ -320,7 +329,7 @@ const FRAGMENT_HEAD = /* glsl */ `
       float gap = 0.4 * (1.0 + u * u) / (fall * fall) / 6.0 * tall;
       float level = log2(1.0 + even * size.y * max(gap, tall * max(facing, 0.125)));
       float aside = (fract(float(i) * 0.618 + 0.3) - 0.5) * 2.5 / size.x * (1.0 - even);
-      vec3 found = textureLod(mirrorMap, at + vec2(aside, offset), level).rgb;
+      vec3 found = relit(textureLod(mirrorMap, at + vec2(aside, offset), level).rgb);
       float weight = mix(1.0 / (1.0 + max(max(found.r, found.g), found.b)), 1.0, even);
       light += found * weight;
       total += weight;
@@ -539,6 +548,7 @@ const PANE_VERTEX = /* glsl */ `
 const PANE_FRAGMENT = /* glsl */ `
   #include <common>
   ${PROBE_HEAD}
+  uniform float rooms;
 
   float hashed(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -573,7 +583,8 @@ const PANE_FRAGMENT = /* glsl */ `
     light += probeLight(normal, 0.8) * dust * 0.3;
     float covered = (share + dust * (1.0 - share)) * (1.0 - haze(distance));
     light *= 1.0 - haze(distance);
-    gl_FragColor = vec4(light / (1.0 + max(max(light.r, light.g), light.b)), covered);
+    // Blending keeps one part less alpha of the room, so a negative alpha brightens it.
+    gl_FragColor = vec4(light / (1.0 + max(max(light.r, light.g), light.b)), 1.0 - (1.0 - covered) * rooms);
     #include <colorspace_fragment>
   }
 `;
@@ -630,12 +641,15 @@ export function grainTexture(): THREE.DataTexture {
   return texture;
 }
 
-/** Window glass, over the baked room behind it: what the pane mirrors, and the dust that rain left on it. */
-export function windowGlass(probe: Probe, fog: Fog): THREE.ShaderMaterial {
+/**
+ * Window glass, over the baked room behind it: what the pane mirrors, and the
+ * dust that rain left on it. `ground` is the mirror that shows lit rooms brighter.
+ */
+export function windowGlass(probe: Probe, fog: Fog, ground: GroundMirror | null): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: PANE_VERTEX,
     fragmentShader: PANE_FRAGMENT,
-    uniforms: probeUniforms(probe, fog),
+    uniforms: { ...probeUniforms(probe, fog), rooms: ground?.rooms ?? { value: 1 } },
     transparent: true,
     premultipliedAlpha: true,
     depthWrite: false,

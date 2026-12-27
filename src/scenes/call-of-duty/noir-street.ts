@@ -550,7 +550,7 @@ export class NoirStreet {
       } else if (node.name.startsWith('LampGlass')) {
         node.material = glass;
       } else if (node.name === 'Panes') {
-        node.material = windowGlass(probe, art.backdrop.fog);
+        node.material = windowGlass(probe, art.backdrop.fog, this.mirror);
       } else if (node.name === 'Machine_Eyes') {
         // The beast on the crest watches with violet eyes, bright enough to bloom.
         node.material = new THREE.MeshBasicMaterial({
