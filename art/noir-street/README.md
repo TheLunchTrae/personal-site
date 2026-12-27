@@ -33,7 +33,7 @@ and repeat some of its numbers:
 
 The street is modeled all the way around, so a camera can cross the plaza, turn
 back, pass under the railway, or stand on the quay. The buildings at the near
-end, the canal, the street on its far bank, and the worm are geometry. Only the
+end, the canal, the wharf on its far bank, and the worm are geometry. Only the
 towers past them are part of the backdrop. The buildings have no roofs or
 backs, so a camera path stays between them and below 9 m, the height of the
 lowest roofline.
@@ -52,7 +52,9 @@ from its spot, and each page's neon brightens when it is chosen.
 | `ground.py`, `litter.py`                           | The cobbles, curbs, and puddles, and what lies on them        |
 | `facades.py`                                       | The buildings, with a list of their shops, windows, and paint |
 | `truck.py`, `cart.py`, `booth.py`, `furniture.py`  | The vehicles, the phone booth, the lamp posts, and the rest   |
-| `railway.py`, `train.py`, `quay.py`, `worm.py`     | The viaduct, its train, the canal, and the worm               |
+| `railway.py`, `train.py`, `worm.py`                | The viaduct, its train, and the worm                          |
+| `quay.py`, `barge.py`                              | The canal, the wharf across it, and the barge moored there    |
+| `theatre.py`                                       | The playhouse at the end of the lane                          |
 | `overhead.py`                                      | The lane's gate, the pennants, the wires, and the sign boxes  |
 | `shapes.py`, `ironwork.py`, `props.py`, `goods.py` | The shapes they share                                         |
 | `materials.py`, `prop_materials.py`                | The materials they share                                      |

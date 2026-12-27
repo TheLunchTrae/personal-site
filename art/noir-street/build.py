@@ -5,9 +5,9 @@ pipeline in art/pipeline/, which bakes and exports it.
 
 The view stands in a doorway looking across a wet cobbled plaza at a gumball
 machine beside a tall concrete pillar. Around it: shops and flats, a fruit cart,
-a parked truck, an elevated railway with a stopped train, a canal, a skyline under
-a burning sky, and a giant worm hanging out of the clouds. All of it is modeled
-here from code. Each thing has a module of its own, and this one places them.
+a parked truck, a playhouse at the end of a lane, an elevated railway with a stopped
+train, a canal with a barge at its wharf, a skyline under a burning sky, and a giant
+worm hanging out of the clouds. All of it is modeled here from code. Each thing has a module of its own, and this one places them.
 
 Blender is Z-up; the glTF export turns it Y-up, so Blender +Y (away from the
 camera) becomes three.js -Z. The machine stands at the origin and matches the
@@ -28,6 +28,7 @@ import os
 import random
 
 import bpy  # noqa: I001  (bpy must load before bmesh and mathutils)
+import barge
 import bmesh
 import booth
 import cart
@@ -46,6 +47,7 @@ import quay
 import railway
 import sculpt
 import shapes
+import theatre
 import train
 import truck
 import worm
@@ -181,7 +183,8 @@ def text_mesh(text, font, size, extrude=0.0, bevel=0.0, fill=True, align="CENTER
 def walls():
     """The plaza's buildings, the far bank's, and the light their shops throw on the street."""
     mats = facades.make_materials()
-    for i, (at, turn, wide, tall, power) in enumerate(facades.buildings(mats, text_mesh)):
+    lights = facades.buildings(mats, text_mesh) + facades.far_bank(BANK_Y + 6, mats, text_mesh)
+    for i, (at, turn, wide, tall, power) in enumerate(lights):
         light = bpy.data.lights.new(f"Shop{i}", "AREA" if wide else "POINT")
         if wide:
             light.shape, light.size, light.size_y = "RECTANGLE", wide, tall
@@ -193,8 +196,7 @@ def walls():
         lo.location = at
         lo.rotation_euler = (math.radians(75), 0, turn)
         # The panorama shows the shop, not the light that stands in for it.
-        lo.visible_camera = False
-    facades.far_bank(BANK_Y + 6, mats, text_mesh)
+        lo.visible_camera = lo.visible_glossy = False
 
 
 def backdrop(mats):
@@ -375,7 +377,8 @@ def build():
 
     pillar(mats)
     ground.ground()
-    quay.quay()
+    quay.quay(mats["lampglass"])
+    barge.barge(text_mesh, mats["lampglass"])
     walls()
     backdrop(mats)
     _, meta["worm_tip"] = worm.worm()
@@ -385,6 +388,7 @@ def build():
     for spec in SIGNS:
         neon_sign(spec, mats)
     overhead.arch_gate(text_mesh)
+    theatre.theatre(text_mesh)
     debris()
     overhead.pennants()
     overhead.wires()

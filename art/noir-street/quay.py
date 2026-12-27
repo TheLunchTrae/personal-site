@@ -311,32 +311,87 @@ def _bank_wall():
 
 
 def _canal(yard):
-    """The water, the wall across it, and the street on top. The buildings hide most of it,
-    and what is close to the railing gets the most texture."""
-    spans = ((-90.0, -30.0, 0.1), (-30.0, 0.0, 1.0), (0.0, 30.0, 1.0), (30.0, 90.0, 0.1))
+    """The water. The buildings hide most of it, and what is close to the railing gets the most texture."""
     bands = ((EDGE + 0.3, 44.0, 13.0, 2.6), (44.0, 51.0, 19.0, 1.5), (51.0, BANK + 0.1, 30.0, 0.85))
-    water, stone, street = yard("water"), yard("bank_wall"), yard("street")
-    layer = {bm: I.layout(bm) for bm in (water, street)}
-    texels = {bm: bm.faces.layers.float.new("texels") for bm in (water, street)}
-
-    def sheet(bm, x0, x1, y0, y1, z, share):
-        face = bm.faces.new([bm.verts.new(p) for p in ((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))])
-        for loop in face.loops:
-            loop[layer[bm]].uv = (loop.vert.co.x, loop.vert.co.y)
-        face[texels[bm]] = share
-
+    water = yard("water")
     for y0, y1, wide, share in bands:
-        sheet(water, -90.0, -wide, y0, y1, WATER, 0.1)
+        _sheet(water, -90.0, -wide, y0, y1, WATER, 0.1)
         for k in range(4):  # squarish pieces pack closer than strips
-            sheet(water, wide * (k / 2 - 1), wide * (k / 2 - 0.5), y0, y1, WATER, share)
-        sheet(water, wide, 90.0, y0, y1, WATER, 0.1)
-    for x0, x1, share in spans:
-        sheet(street, x0, x1, BANK + 0.55, BANK + 6.0, 0.0, share * 0.35)
+            _sheet(water, wide * (k / 2 - 1), wide * (k / 2 - 0.5), y0, y1, WATER, share)
+        _sheet(water, wide, 90.0, y0, y1, WATER, 0.1)
+
+
+def _sheet(bm, x0, x1, y0, y1, z, share):
+    layer = I.layout(bm)
+    texels = bm.faces.layers.float.get("texels") or bm.faces.layers.float.new("texels")
+    face = bm.faces.new([bm.verts.new(p) for p in ((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))])
+    for loop in face.loops:
+        loop[layer].uv = (loop.vert.co.x, loop.vert.co.y)
+    face[texels] = share
+
+
+def _bank(yard):
+    """The far bank's wall, and the wharf on top of it."""
+    stone, street = yard("bank_wall"), yard("street")
+    for x0, x1, share in ((-90.0, -30.0, 0.1), (-30.0, 0.0, 1.0), (0.0, 30.0, 1.0), (30.0, 90.0, 0.1)):
+        _sheet(street, x0, x1, BANK + 0.55, BANK + 6.0, 0.0, share * 0.35)
         for z0, z1, y, lip in ((WATER - 0.05, -0.13, BANK, 0.0), (-0.13, 0.13, BANK - 0.09, 0.03)):
             deep = 0.75 if lip else 0.3
             ring = [(y + 0.0, z0), (y, z1 - lip), (y + lip * 0.4, z1 - lip * 0.35), (y + lip * 1.2, z1), (y + deep, z1), (y + deep, z0)]
             shapes.skin(stone, [[(x, py, pz) for py, pz in ring] for x in (x0, x1)], False, False)
             I.spare(stone, share)
+
+
+def _wharf_lamp(yard, x, glass):
+    """An iron post with an opal globe under a tin hat."""
+    y, iron = BANK + 1.1, yard("bank_iron", 60)
+    at = Matrix.Translation((x, y, 0.0))
+    shapes.lathe(iron, [(0.17, 0.0), (0.17, 0.1), (0.12, 0.16), (0.11, 0.5), (0.13, 0.54), (0.07, 0.62), (0.05, 1.0), (0.042, 3.5), (0.07, 3.54), (0.07, 3.6), (0.04, 3.64), (0.05, 3.72), (0.1, 3.76)], at, 12)
+    shapes.lathe(iron, [(0.27, 4.03), (0.28, 4.04), (0.12, 4.14), (0.05, 4.22), (0.02, 4.32), (0.0, 4.34)], at, 14)
+    bm = bmesh.new()
+    shapes.lathe(bm, [(0.0, 3.76), (0.1, 3.77), (0.155, 3.85), (0.165, 3.93), (0.14, 4.02), (0.0, 4.06)], at, 14)
+    globe = shapes.finished(f"LampGlassWharf{round(x)}", bm, glass, 80)
+    globe["bake"] = "Emissive"
+    globe.visible_shadow = False  # or it would keep in the light of the lamp inside it
+    light = bpy.data.lights.new(f"WharfLight{round(x)}", "POINT")
+    light.energy, light.color, light.shadow_soft_size = 300, rgba("#ffb872")[:3], 0.14
+    obj = bpy.data.objects.new(light.name, light)
+    obj.location = (x, y, 3.92)
+    bpy.context.scene.collection.objects.link(obj)
+
+
+def _crane(yard, x):
+    """A hand crane that swings out over the water, with a crate left hanging from its hook."""
+    iron, wood = yard("bank_iron", 60), yard("fender")
+    foot = Vector((x, BANK + 1.3, 0.0))
+    shapes.lathe(iron, [(0.75, 0.0), (0.75, 0.14), (0.62, 0.18), (0.6, 0.3), (0.34, 0.42), (0.26, 0.9), (0.2, 1.0), (0.17, 4.3), (0.24, 4.34), (0.24, 4.5), (0.1, 4.56), (0.0, 4.6)], Matrix.Translation(foot), 16)
+    tip = foot + Vector((-2.3, -3.6, 6.4))
+    out = (tip - foot).normalized()
+    across = Vector((out.y, -out.x, 0)).normalized()
+    heel = foot + Vector((0, 0, 1.1))
+    for s in (-1, 1):
+        I.bar(iron, I.channel(0.2, 0.07, 0.014), heel + across * s * 0.24, tip + across * s * 0.09, Vector((0, 0, 1)))
+        I.pipe(iron, [foot + Vector((0, 0, 4.42)) + across * s * 0.12, tip + across * s * 0.1], 0.022, 6)
+    for k in range(1, 8):  # the lattice between the jib's two sides
+        a, b = (heel.lerp(tip, (k + d) / 8.5) for d in (0.0, 0.5))
+        wide = 0.24 - 0.15 * k / 8.5
+        I.bar(iron, I.flat(0.05, 0.012), a - across * wide, b + across * wide, out)
+        I.bar(iron, I.flat(0.05, 0.012), b + across * wide, heel.lerp(tip, min(1.0, (k + 1) / 8.5)) - across * wide, out)
+    turn = Vector((1, 0, 0)).rotation_difference(across).to_matrix().to_4x4()
+    # The winch: a drum between two toothed wheels, and its crank.
+    winch = Matrix.Translation(foot + Vector((0, 0, 1.55)) + out * 0.42) @ turn @ Matrix.Rotation(math.pi / 2, 4, "Y")
+    shapes.lathe(iron, [(0.0, -0.3), (0.4, -0.3), (0.42, -0.28), (0.4, -0.24), (0.14, -0.23), (0.14, 0.23), (0.27, 0.24), (0.28, 0.28), (0.0, 0.3)], winch, 24, lambda a, t: 1 - 0.05 * (math.sin(a * 24) > 0) * (t < 0.4))
+    I.pipe(iron, [winch @ Vector(p) for p in ((0, 0, -0.3), (0, 0, -0.42), (0.38, 0, -0.44), (0.38, 0, -0.7))], 0.02, 6)
+    shapes.lathe(iron, [(0.0, -0.04), (0.17, -0.04), (0.13, 0.0), (0.17, 0.04), (0.0, 0.04)], Matrix.Translation(tip) @ turn @ Matrix.Rotation(math.pi / 2, 4, "Y"), 14)
+    hook = tip + Vector((0, 0, -3.6))
+    I.chain(yard("chain", 70), [tip + Vector((0, 0, -0.16)), hook], 0.014, 0.11)
+    I.pipe(yard("chain", 70), [winch @ Vector((0.0, 0.14, 0)), tip + Vector((0, 0, 0.17))], 0.014, 5)
+    box = hook + Vector((0, 0, -1.25))
+    for dx in (-0.45, 0.45):
+        for dy in (-0.35, 0.35):
+            I.pipe(yard("rope", 80), [hook, box + Vector((dx, dy, 0.4))], 0.012, 5)
+    for k in range(4):
+        shapes.block(wood, box + Vector((0, 0, -0.3 + 0.2 * k)), (0.96, 0.76, 0.185), 0.012, segments=1)
 
 
 def _bank_fittings(yard):
@@ -368,7 +423,7 @@ def make_materials():
     }
 
 
-def quay():
+def quay(lampglass):
     """Builds both sides of the canal and the water between."""
     mats = make_materials()
     yard = I.Yard()
@@ -383,7 +438,11 @@ def quay():
     parts = yard.finish("Quay", mats, "Far", near=6.0, share=1.6)
     coping = _coping()
     coping["bake"], coping["laid_out"] = "Far", "rectangles"
-    canal = I.Yard()
+    canal, bank = I.Yard(), I.Yard()
     _canal(canal)
-    _bank_fittings(canal)
-    return [*parts, coping, *canal.finish("Canal", mats, "Canal", near=30.0)]
+    _bank(bank)
+    _bank_fittings(bank)
+    for x in (-13.0, 4.6, 20.5):
+        _wharf_lamp(bank, x, lampglass)
+    _crane(bank, 13.2)
+    return [*parts, coping, *canal.finish("Canal", mats, "Canal", near=30.0), *bank.finish("Wharf", mats, "Bank", near=30.0)]

@@ -496,7 +496,7 @@ def worm():
     for part in parts:
         part["bake"] = "Worm"
         part["laid_out"] = "rectangles"
-    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 15_000, 2.0, parts, only=False)
+    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 9_000, 2.0, parts, only=False)
     # What the burning city throws back up at it, from low on the left.
     _shine("GatewormUnder", (-9.0, 36.0, 3.0), 30_000, 3.0, parts, only=True)
     # The throat lights its teeth from behind, so that they stand dark against it.

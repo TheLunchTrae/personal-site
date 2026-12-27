@@ -261,8 +261,9 @@ class Wall:
         self.glass.free()
         return done
 
-    def light(self, at, wide, tall, power):
-        self.lights.append((self.lamp_at(*at), self.at.to_euler().z, wide, tall, power))
+    def light(self, at, wide, tall, power, out=False):
+        """A light for the street: a bulb, or a panel that faces the wall, or `out` from it."""
+        self.lights.append((self.lamp_at(*at), self.at.to_euler().z + math.pi * out, wide, tall, power))
 
     def lamp_at(self, x, y, z):
         return tuple(self.at @ Vector((x, y, z)))
@@ -564,8 +565,9 @@ def corbel(bm, x, top, wide, deep, tall):
             corner[layer].uv = (-corner.vert.co.y, corner.vert.co.z)
 
 
-def window(w, x, z, wide=1.08, tall=1.78, *, top="flat", panes=(2, 1), material="sash_dark", glow=None, near=True):
-    """A sash window in a stone-silled opening, with someone's room behind it. x is its middle, z its sill."""
+def window(w, x, z, wide=1.08, tall=1.78, *, top="flat", panes=(2, 1), material="sash_dark", glow=None, near=True, beyond=0.42):
+    """A sash window in a stone-silled opening, with someone's room behind it, which runs on
+    `beyond` it to each side. x is its middle, z its sill."""
     rnd = w.rnd
     x0, x1, z1 = x - wide / 2, x + wide / 2, z + tall
     w.cut(x0, x1, z, z1)
@@ -587,7 +589,7 @@ def window(w, x, z, wide=1.08, tall=1.78, *, top="flat", panes=(2, 1), material=
     lamp = (x + rnd.uniform(-0.4, 0.4), y + deep * 0.5, z1 - 0.28)
     at = w.lamp_at(*lamp)
     back = y + 0.05
-    room(w, max(0.1, x0 - 0.42), min(w.wide - 0.1, x1 + 0.42), z - 0.1, z1 + 0.35, back, deep, rnd.choice(WALLPAPERS), glow, at)
+    room(w, max(0.1, x0 - beyond), min(w.wide - 0.1, x1 + beyond), z - 0.1, z1 + 0.35, back, deep, rnd.choice(WALLPAPERS), glow, at)
     if lit and rnd.random() < 0.7:
         pendant(w, *lamp, 0.55, glow, at)
     if lit and rnd.random() < 0.45:
@@ -687,7 +689,10 @@ def shopfront(w, x0, x1, shop, text_mesh):
         doorway(w, d0, d1, shop, at, s0=d0 > a, s1=d1 < b)
         interior(w, a, b, shop, lamp, at)
         if shop.glow > 0.3:
-            w.light((middle, -0.12, 1.9), b - a, 2.2, 95 * shop.glow * (b - a) / 4)
+            power = 95 * shop.glow * (b - a) / 4
+            w.light((middle, -0.12, 1.9), b - a, 2.2, power)
+            # What falls out through the glass, across the wet sidewalk.
+            w.light((middle, -0.14, 1.7), b - a, 1.6, power * 1.6, out=True)
     signboard(w, x0, x1, shop, text_mesh)
     if shop.awning:
         awning(w, x0 + 0.1, x1 - 0.1, shop.awning)
@@ -1062,6 +1067,51 @@ def downpipe(w, x, top):
         vert.co.y -= 0.09
 
 
+def loading_bay(w, x, floors):
+    """A column of plank doors, one to a floor, under the beam and tackle that hoist the
+    goods up to them. One stands open, with a light on inside."""
+    rnd = w.rnd
+    half = 0.8
+    wood, iron = w.part("timber"), w.part("iron")
+    open_ = rnd.randrange(-1, floors - 1)
+    for f in range(-1, floors):
+        z, tall = (0.04, 2.5) if f < 0 else (GROUND_FLOOR + f * FLOOR + 0.5, 2.15)
+        w.cut(x - half, x + half, z, z + tall)
+        bar(w.part("stone"), (x - half - 0.16, 0, z + tall + 0.13), (x + half + 0.16, 0, z + tall + 0.13), 0.26, 0.04, 0.012)
+        shapes.block(iron, (x, -0.04, z - 0.03), (2 * half + 0.2, 0.3, 0.06), 0.01, segments=1)
+        lit = f == open_
+        lamp = (x + 0.2, 1.3, z + tall - 0.35)
+        at = w.lamp_at(*lamp)
+        if lit:
+            room(w, x - half - 0.04, x + half + 0.04, z - 0.02, z + tall + 0.3, REVEAL + 0.02, 2.6, "#7a6242", 1.7, at, floor=True)
+            pendant(w, *lamp, 0.5, 1.7, at)
+            inside_ = w.part("inside")
+            for cx, wide, up in ((x - 0.42, 0.7, 0.62), (x - 0.35, 0.5, 1.06), (x + 0.5, 0.6, 0.5)):
+                first = len(inside_.faces)
+                crate(inside_, cx - wide / 2, cx + wide / 2, z, z + up, 1.7, 2.3)
+                w.paint(first, rnd.choice(("#7a5c36", "#5e4426")), 1.7, at)
+        for s in (-1, 1):
+            # Each leaf: planks on ledges, shut in the opening or folded back on the wall.
+            y = -0.05 if lit else REVEAL - 0.03
+            for k in range(4):
+                px = x + s * (half * (k + 0.5) / 4 + (half + 0.03 if lit else 0.006))
+                shapes.block(wood, (px, y, z + tall / 2), (half / 4 - 0.008, 0.04, tall - 0.03), 0.006, segments=1)
+            middle = x + s * (half / 2 + (half + 0.03 if lit else 0.0))
+            for up in (0.3, tall / 2, tall - 0.3):
+                shapes.block(iron, (middle, y - 0.026, z + up), (half - 0.06, 0.012, 0.07), 0.004, segments=1)
+    # The beam runs out of the wall over the top doors, under a hood of boards.
+    top = GROUND_FLOOR + (floors - 1) * FLOOR + 0.5 + 2.15 + 0.42
+    shapes.block(wood, (x, -0.62, top), (0.17, 1.4, 0.22), 0.015, segments=1)
+    for s in (-1, 1):
+        lean = Matrix.Translation((x + s * 0.36, -0.6, top + 0.42)) @ Matrix.Rotation(s * 0.62, 4, "Y")
+        shapes.block(wood, (0, 0, 0), (0.94, 1.36, 0.045), 0.008, lean, segments=1)
+        shapes.tube(iron, [(x, -1.15, top - 0.06), (x + s * 0.5, -0.02, top - 0.75)], 0.022, 6)
+    shapes.lathe(iron, [(0.0, -0.035), (0.13, -0.035), (0.1, 0.0), (0.13, 0.035), (0.0, 0.035)], Matrix.Translation((x, -1.12, top - 0.26)) @ Matrix.Rotation(math.pi / 2, 4, "Y"), 14)
+    foot = GROUND_FLOOR + 0.7
+    shapes.tube(iron, [(x, -1.24, top - 0.26), (x, -1.24, foot)], 0.016, 5)
+    shapes.tube(iron, [(x, -1.24, foot + 0.02), (x, -1.24, foot - 0.12), (x + 0.09, -1.24, foot - 0.22), (x + 0.03, -1.24, foot - 0.32), (x - 0.07, -1.24, foot - 0.26)], 0.024, 6)
+
+
 def fire_escape(w, x0, floors, long=3.4, deep=1.0):
     """Slatted balconies at each floor, joined by steep stairs, with a drop ladder at the foot."""
     bm = w.part("iron")
@@ -1127,6 +1177,8 @@ class Front:
     set_back: float = 0.0
     pipe: float | None = None
     escape: float | None = None
+    bays: tuple = ()  # where a warehouse's columns of loading doors stand
+    painted: tuple = ()  # (text, font, x, z, size) on the brick
 
     @property
     def tall(self):
@@ -1176,6 +1228,8 @@ RIGHT = (
 )
 
 
+# The doors under the marquee: see theatre.py.
+PALACE = Shop("PALACE", "front_red", "boxes", 0.5, 1.7, pane="STALLS 10¢")
 RECORDS = Shop("RECORDS", "front_blue", "books", 0.85, 1.0, pane="NEEDLES")
 AUTOMAT = Shop("Automat", "front_cream", "loaves", 0.5, 1.5, "Pacifico", "gold", riser="tile", pane="OPEN ALL NIGHT")
 BARBER = Shop("BARBER", "front_red", "bottles", 0.15, 1.1, letters="letter", pane="SHAVE 15¢")
@@ -1269,8 +1323,16 @@ def put_up(name, at, front, mats, bake, text_mesh, sharp=1.0, near=True, roof=Fa
     for z in levels:
         for k in range(front.windows):
             x = (k + 0.5) * step
-            if clear(at @ Vector((x, 0, z + tall / 2))):
-                window(w, x, z, wide, tall, top=front.top, panes=front.panes if near else (1, 1), material=front.sash, near=near)
+            if any(abs(x - bay) < 0.9 + wide / 2 for bay in front.bays) or not clear(at @ Vector((x, 0, z + tall / 2))):
+                continue
+            # Most of the city across the water has gone to bed.
+            glow = None if near else w.rnd.uniform(0.7, 1.5) * (w.rnd.random() < 0.3)
+            beyond = 0.03 if any(abs(x - bay) < 2.8 for bay in front.bays) else 0.42
+            window(w, x, z, wide, tall, top=front.top, panes=front.panes if near else (1, 1), material=front.sash, glow=glow, near=near, beyond=beyond)
+    for x in front.bays:
+        loading_bay(w, x, front.floors)
+    for words in front.painted:
+        w.advertise(*words, text_mesh)
     ledge(w, GROUND_FLOOR)
     ledge(w, front.tall - 0.95, "cornice" if near else "course")
     if roof:
@@ -1296,7 +1358,7 @@ def blank(name, at, wide, front, mats, bake, sharp, from_street):
                 window(w, x if from_street else wide - x, GROUND_FLOOR + f * FLOOR + 0.78, 1.0, 1.6, near=False)
     sweep(w.part("stone"), [(0, 0.3), (0.1, 0.28), (0.12, 0.26), (0.12, 0.1), (0.08, 0.08), (0.06, 0.0), (0, 0.0)], (0, 0, front.tall - 0.3), (wide, 0, front.tall - 0.3))
     downpipe(w, 0.4 if from_street else wide - 0.4, front.tall - 0.3)
-    sign_lamp(w, 5.0 if from_street else wide - 5.0, 3.3, 45, 0.0)
+    sign_lamp(w, 5.0 if from_street else wide - 5.0, 3.3, 90, 0.0)
     w.skin()
     w.finish()
     return w.lights
@@ -1366,23 +1428,46 @@ def buildings(mats, text_mesh):
         w.finish()
     for side, start, seed in ((-1, 10.0, 0.42), (1, 13.0, 0.88)):
         # The walls that close the lanes.
-        front = Front(start, 8.0, 3, seed, windows=3)
-        put_up(f"LaneEnd{side}", stand(side * 21.0, start if side < 0 else start + 8.0, -90 * side), front, mats, "Left" if side < 0 else "Right", text_mesh, 0.5, near=False)
+        front = Front(start, 8.0, 3, seed, ((2.3, 5.7, PALACE),), windows=2) if side < 0 else Front(start, 8.0, 3, seed, windows=3)
+        lights += put_up(f"LaneEnd{side}", stand(side * 21.0, start if side < 0 else start + 8.0, -90 * side), front, mats, "Left" if side < 0 else "Right", text_mesh, 0.5, near=False)
     return lights
 
 
+INN = Shop("THE MARINER", "front_red", "bottles", 0.5, 1.5, letters="gold", pane="ALES & STOUT")
+CHANDLER = Shop("ROPE & TAR", "front_blue", "boxes", 0.85, 0.7, letters="letter", pane="OILSKINS")
+# What faces the quay from across the canal, from left to right.
+WHARF = (
+    Front(0, 8.8, 4, 0.31, windows=4, top="arch", size=(1.2, 1.9), bays=(4.4,), painted=(("HARKER & SONS", "Teko", 4.4, GROUND_FLOOR + 2 * FLOOR + 0.12, 1.05),), pipe=0.15),
+    Front(0, 7.4, 2, 0.87, ((0.4, 5.6, INN),), 6.5, windows=3, top="hood", sash="sash_cream", plaster=1.0),
+    Front(0, 9.6, 3, 0.52, windows=5, escape=5.6, painted=(("ROOMS", "Teko", 2.9, GROUND_FLOOR + FLOOR + 0.12, 1.1),), pipe=9.45),
+    Front(0, 12.4, 3, 0.07, windows=6, top="arch", size=(1.3, 1.9), bays=(3.1, 9.3), painted=(("COLD STORAGE", "Teko", 6.2, GROUND_FLOOR + 2 * FLOOR + 0.12, 1.25), ("Red Anchor", "Pacifico", 6.2, GROUND_FLOOR + FLOOR + 0.12, 0.9))),
+    Front(0, 6.6, 2, 0.93, ((0.3, 4.6, CHANDLER),), 5.6, "front_blue", windows=3, sash="sash_cream", plaster=1.0, pipe=6.45),
+    Front(0, 8.0, 4, 0.7, windows=4, escape=0.4, size=(1.1, 1.8)),
+)
+
+
 def far_bank(y, mats, text_mesh):
-    """The terrace of warehouses and walk-ups across the canal, seen no closer than from the quay."""
+    """The wharf across the canal: warehouses, an inn, and walk-ups, seen no closer than from
+    the quay. Returns the lights its shops throw across the wharf."""
     rnd = random.Random(77)
-    x, k = -58.0, 0
-    while x < 58:
-        windows = rnd.choice((3, 4, 5))
-        front = Front(0, windows * rnd.uniform(2.1, 2.5), rnd.choice((1, 2, 2, 3, 3, 4)), rnd.random(), windows=windows, top=rnd.choice(("flat", "arch", "flat")), size=rnd.choice(((1.08, 1.78), (1.3, 1.9))), plaster=float(rnd.random() < 0.25), sash=rnd.choice(("sash_dark", "sash_cream")))
-        put_up(f"Bank{k}", stand(x, y, 0), front, mats, "Bank", text_mesh, near=False, roof=True)
+    lights = []
+
+    def some(x, end):
+        """Plainer fronts, for what the plaza hides or shows from far off."""
+        while x < end:
+            windows = rnd.choice((3, 4, 5))
+            front = Front(0, windows * rnd.uniform(2.1, 2.5), rnd.choice((1, 2, 2, 3, 3, 4)), rnd.random(), windows=windows, top=rnd.choice(("flat", "arch", "flat")), size=rnd.choice(((1.08, 1.78), (1.3, 1.9))), plaster=float(rnd.random() < 0.25), sash=rnd.choice(("sash_dark", "sash_cream")))
+            yield front
+            x += front.wide
+
+    row = [*some(-58.0, -24.0), *WHARF, *some(28.0, 58.0)]
+    x = -24.0 - sum(front.wide for front in row[: row.index(WHARF[0])])
+    for k, front in enumerate(row):
+        lights += put_up(f"Bank{k}", stand(x, y, 0), front, mats, "Bank", text_mesh, near=False, roof=True)
         # Its sides, which show where it stands above its neighbors.
         for at in (stand(x, y + 6.0, -90), stand(x + front.wide, y, 90)):
             w = Wall(f"BankSide{k}", at, 6.0, front.tall, mats, "Bank", front.seed, plaster=front.plaster, sharp=0.4)
             w.skin(low=GROUND_FLOOR + FLOOR)
             w.finish()
         x += front.wide
-        k += 1
+    return lights

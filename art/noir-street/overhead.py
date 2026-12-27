@@ -134,6 +134,14 @@ def arch_gate(text_mesh):
             spot = board @ Matrix.Translation(a.lerp(b, k / count) + Vector((0, -0.062, 0))) @ shapes.FRONT
             shapes.lathe(gold, [(0.017, 0.0), (0.011, 0.012)], spot, 5)
             shapes.lathe(yard("dead" if rnd.random() < 0.14 else "bulb", 80), [(0.009, 0.01), (0.0165, 0.024), (0.0145, 0.036), (0.0, 0.043)], spot, 6)
+    # The bulbs are too small to bake their own light onto the board, so this stands in for them.
+    light = bpy.data.lights.new("GateBoard", "AREA")
+    light.shape, light.size, light.size_y = "RECTANGLE", 2 * half, 0.3
+    light.energy, light.color = 9, rgba("#ffbe6a")[:3]
+    lamp = bpy.data.objects.new("GateBoard", light)
+    bpy.context.scene.collection.objects.link(lamp)
+    lamp.matrix_world = board @ Matrix.Translation((0, -0.6, 0)) @ Matrix.Rotation(math.pi / 2, 4, "X")
+    lamp.visible_camera = lamp.visible_glossy = False
     parts = yard.finish("Gate", mats, "Left", near=9.0)
     word = text_mesh("THEATRE ROW", "Teko", 0.45, extrude=0.007)
     word.data.transform(board @ Matrix.Translation((0, -0.066, -0.012)) @ word.matrix_world.to_3x3().to_4x4())
