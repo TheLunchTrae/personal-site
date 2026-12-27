@@ -12,7 +12,7 @@ import quay
 import sculpt as S
 import shapes
 from mathutils import Matrix, Vector
-from nodes import rgba
+from nodes import Tree, rgba
 
 LONG, BEAM = 20.0, 4.0
 # Its stern and the middle of its deck. The bow points along +x.
@@ -102,9 +102,11 @@ def _cabin(yard):
     for k in range(4):
         at = Matrix.Translation(middle + Vector((long * ((k + 0.5) / 4 - 0.5), -half - 0.002, 0.1))) @ shapes.FRONT
         shapes.lathe(yard("brass", 60), [(0.165, 0.0), (0.225, 0.0), (0.225, 0.02), (0.205, 0.035), (0.175, 0.03), (0.165, 0.006)], at, 20)
-        shapes.lathe(yard("port", 60), [(0.0, 0.006), (0.166, 0.006)], at, 20)
-        if k % 3:  # a curtain drawn halfway
-            shapes.block(yard("red"), at @ Vector((0.075, 0, 0.012)), (0.13, 0.006, 0.26), 0.003, segments=1)
+        shapes.lathe(yard("port", 60), [(0.0, 0.012), (0.168, 0.012)], at, 20)
+        if k % 3:  # a curtain on a rail across the lower half
+            hem = [(-0.12, 0.02), (0.12, 0.02), (0.128, -0.02), (0.1, -0.088), (0.05, -0.122), (0.0, -0.132), (-0.05, -0.122), (-0.1, -0.088), (-0.128, -0.02)]
+            shapes.skin(yard("cloth", 60), [[at @ Vector((x, y, 0.018)) for x, y in hem], [at @ Vector((x, y, 0.024)) for x, y in hem]])
+            I.pipe(yard("brass", 60), [at @ Vector((x, 0.02, 0.028)) for x in (-0.15, 0.15)], 0.006, 5)
     top = middle + Vector((0, 0, tall / 2 + 0.06))
     pipe = Matrix.Translation(top + Vector((-long * 0.28, 0.5, 0)))
     shapes.lathe(yard("iron", 60), [(0.13, 0.0), (0.1, 0.04), (0.075, 0.06), (0.075, 0.8), (0.09, 0.82), (0.085, 0.86), (0.17, 0.9), (0.03, 1.02), (0.0, 1.03)], pipe, 14)
@@ -183,6 +185,16 @@ def _foredeck(yard, glass):
         I.pipe(rope, I.sag(a, (x, quay.BANK + 0.3, 0.55), 0.22, 10), 0.022, 6)
 
 
+def _porthole():
+    """Lamplight through thick old glass: bright under the cabin's lamp, dim below it."""
+    mat = bpy.data.materials.new("BargePort")
+    t = Tree(mat)
+    up = t.separate(t.node("ShaderNodeNewGeometry").outputs["Position"])[2]
+    height = _deck(0.15) - 0.04 + 1.12 / 2 + 0.1 + quay.WATER
+    t.output(t.principled(**{"Base Color": rgba("#2a1a0e"), "Roughness": 0.2, "Emission Color": rgba("#ff9a3c"), "Emission Strength": t.ramp(t.sub(up, height - 0.5), [(0.4, (0.35, 0.35, 0.35, 1)), (0.52, (0.8, 0.8, 0.8, 1)), (0.64, (1.0, 1.0, 1.0, 1))])}).outputs[0])
+    return mat
+
+
 def barge(text_mesh, lampglass):
     mats = {
         "hull": I.paint("BargeHull", "#34424a", size=0.8, worn=0.4, rust=0.7, dirt=0.6, rough=0.3),
@@ -196,9 +208,10 @@ def barge(text_mesh, lampglass):
         "rubber": M.grimy("BargeRubber", "#191715", 0.6, scale=6.0),
         "coat": M.simple("BargeCoat", "#14110f", 0.8),
         "glow": M.simple("BargeGlow", "#ffe0a8", 0.4, 0.0, "#ffb860", 3.2),
-        "port": M.simple("BargePort", "#c08a4c", 0.5, 0.0, "#ff9f4e", 1.1),
+        "port": _porthole(),
+        "cloth": M.simple("BargeCloth", "#6a2a18", 0.8, 0.0, "#b8461a", 0.16),
         "cabin": M.simple("BargeCabin", "#c08a4c", 0.7, 0.0, "#ff9a44", 0.4),
-        "letters": I.paint("BargeLetters", "#d8c9a2", size=0.4, worn=0.3, rust=0.3, dirt=0.4, rough=0.3),
+        "letters": I.paint("BargeLetters", "#d8c9a2", size=0.4, worn=0.05, rust=0.2, dirt=0.4, rough=0.3),
     }
     yard = I.Yard()
     _hull(yard)
@@ -207,8 +220,12 @@ def barge(text_mesh, lampglass):
     _wheelhouse(yard)
     _foredeck(yard, lampglass)
     parts = yard.finish("Barge", mats, "Bank", near=30.0, share=1.4)
-    name = text_mesh("MARIGOLD", "Teko", 0.5, extrude=0.004, fine=False)
-    name.data.transform(Matrix.Translation(_spot(0.155, -_half(0.155) - 0.012, _rail(0.155) - 0.62)) @ name.matrix_world.to_3x3().to_4x4())
+    name = text_mesh("MARIGOLD", "Teko", 0.5, extrude=0.004, fine=False, spacing=1.15)
+    name.data.transform(name.matrix_world.to_3x3().to_4x4())
+    for v in name.data.vertices:  # bent round the hull's side
+        t, up = 0.155 + v.co.x / LONG, _rail(0.155) - 0.6 + v.co.z
+        fall = max(0.0, _rail(t) - 0.3 - up) / (_rail(t) - 0.1)
+        v.co = _spot(t, -_half(t) * (0.995 - 0.075 * fall) - 0.018 + v.co.y, up)
     name.rotation_euler = (0, 0, 0)
     name.data.materials.clear()
     name.data.materials.append(mats["letters"])

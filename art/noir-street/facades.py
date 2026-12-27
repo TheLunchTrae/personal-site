@@ -122,8 +122,9 @@ def make_materials():
         "front_blue": coat("FrontBlue", "#22384a", "#0a1016", coat_rough=0.22),
         "front_black": coat("FrontBlack", "#24201d", "#0b0a09", coat_rough=0.2),
         "front_cream": coat("FrontCream", "#a39271", "#3d3022", coat_rough=0.24),
-        "gold": M.worn("SignGold", "#b98a3c", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.05, tarnish="#5a4220", tarnish_amount=0.4, coat_metal=0.6, rust=0.0, size=1.5, rays=4),
-        "letter": coat("SignCream", "#d8c9a2", "#8a7650", chips=0.03, tarnish_amount=0.4),
+        # Lettering is thin, so marks of a wall's size would eat it whole.
+        "gold": M.worn("SignGold", "#c2913e", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.02, tarnish="#5a4220", tarnish_amount=0.35, coat_metal=0.6, rust=0.0, size=0.45, rays=6),
+        "letter": coat("SignCream", "#dccda6", "#8a7650", chips=0.02, tarnish_amount=0.35, size=0.45, rays=6),
         "iron": M.worn("StreetIron", "#26221f", "#5d5148", coat_rough=0.42, metal_rough=0.5, chips=0.34, tarnish="#0f0c0b", tarnish_amount=0.7, rust=1.0, size=2.2, rays=4),
         "timber": coat("TankTimber", "#5a4630", "#1f1710", coat_rough=0.6, chips=0.05),
         "zinc": M.worn("Zinc", "#6f706c", "#8b8a84", coat_rough=0.4, metal_rough=0.42, chips=0.2, tarnish="#2a2826", tarnish_amount=0.85, rust=0.6, size=3.0, foot=0.8, rays=4),
@@ -213,9 +214,10 @@ class Wall:
         bpy.data.objects.remove(word)
 
     def advertise(self, text, font, x, z, size, text_mesh):
-        """Paints words on the brick, centered on x, for time to wear off again."""
+        """Paints words on the brick, centered on x, for time to wear off again. They stand
+        off it far enough to stay in front when the web files round their corners."""
         word = text_mesh(text, font, size, fine=False)
-        word.data.transform(Matrix.Translation((x, -0.004, z)) @ word.matrix_world.to_3x3().to_4x4())
+        word.data.transform(Matrix.Translation((x, -0.015, z)) @ word.matrix_world.to_3x3().to_4x4())
         S.unfold(word)
         bm = self.part("masonry")
         first = len(bm.faces)
@@ -386,35 +388,101 @@ def drape(w, x0, x1, z0, z1, y, tint, glow, folds, sway=0.03):
     w.paint(first, tint, glow, w.lamp_at(*middle), 1.0)
 
 
-def figure(w, x, y, floor, tall, glow, lamp, hat=True):
-    """Someone at work in the room, with their back to the street."""
-    bm, rnd = w.part("inside"), w.rnd
-    at = Matrix.Translation((x, y, floor)) @ Matrix.Rotation(math.pi + rnd.uniform(-0.5, 0.5), 4, "Z") @ Matrix.Scale(tall / 1.76, 4)
+def _oval(bm, sections, at, turns=16, square=0.86):
+    """A rounded form through sections from the lowest up, each its height, half its
+    width, half its depth, and how far back its middle is."""
+    around = [2 * math.pi * k / turns for k in range(turns)]
 
-    def colored(tint, shape):
+    def ring(z, wide, deep, back):
+        return [at @ Vector((wide * math.copysign(abs(math.cos(a)) ** square, math.cos(a)), back + deep * math.copysign(abs(math.sin(a)) ** square, math.sin(a)), z)) for a in around]
+
+    shapes.skin(bm, [ring(*section) for section in sections])
+
+
+SKINS = ("#9a6b4e", "#7a4e36", "#b4805e", "#4f3222")
+HAIRS = ("#1d1512", "#3a2417", "#57504a", "#5c3318")
+SHIRTS = ("#a89c80", "#8d8268", "#59483a", "#46505a", "#7a4334")
+VESTS = ("#241d1c", "#33281f", "#232a30", "#3d1f18")
+TORSO = (
+    (0.84, 0.172, 0.118, 0.01),
+    (0.94, 0.176, 0.122, 0.012),
+    (1.04, 0.158, 0.106, 0.0),
+    (1.16, 0.17, 0.114, 0.0),
+    (1.28, 0.188, 0.124, 0.008),
+    (1.37, 0.194, 0.118, 0.018),
+    (1.42, 0.18, 0.1, 0.022),
+    (1.455, 0.132, 0.078, 0.02),
+    (1.485, 0.078, 0.062, 0.012),
+)
+
+
+def figure(w, x, y, floor, tall, glow, lamp, hat=True):
+    """Someone at work in the room, with their back to the street, in a waistcoat, an
+    apron, or braces over rolled sleeves."""
+    bm, rnd = w.part("inside"), w.rnd
+    at = Matrix.Translation((x, y, floor)) @ Matrix.Rotation(math.pi + rnd.uniform(-0.6, 0.6), 4, "Z") @ Matrix.Scale(tall / 1.78, 4)
+    skin, hair, shirt = rnd.choice(SKINS), rnd.choice(HAIRS), rnd.choice(SHIRTS)
+    wears = rnd.choice(("vest", "vest", "apron", "braces"))
+
+    def colored(tint, shape, bright=0.7):
         first = len(bm.faces)
         shape()
-        w.paint(first, tint, glow * 0.7, lamp)
+        w.paint(first, tint, glow * bright, lamp)
 
-    slim = at @ Matrix.Diagonal((1.0, 0.6, 1.0, 1.0))
-    shirt = rnd.choice(("#8d8268", "#59483a", "#46505a", "#7a4334"))
-    colored("#2c231e", lambda: shapes.lathe(bm, [(0.13, 0.0), (0.15, 0.5), (0.185, 0.85), (0.17, 1.02)], slim, 12))
-    colored(shirt, lambda: shapes.lathe(bm, [(0.17, 1.0), (0.185, 1.15), (0.2, 1.3), (0.195, 1.39), (0.15, 1.45), (0.075, 1.49), (0.055, 1.5)], slim, 14))
-    # A waistcoat, a collar over it, and an apron's strings.
-    colored(rnd.choice(("#241d1c", "#33281f", "#232a30", "#3d1f18")), lambda: shapes.lathe(bm, [(0.178, 0.98), (0.194, 1.15), (0.209, 1.3), (0.203, 1.392), (0.155, 1.455), (0.082, 1.492)], slim, 14))
-    colored("#c9bfa6", lambda: shapes.lathe(bm, [(0.072, 1.478), (0.07, 1.525), (0.056, 1.53)], slim, 12))
-    colored("#b3a487", lambda: shapes.lathe(bm, [(0.186, 1.03), (0.194, 1.035), (0.197, 1.06), (0.19, 1.065)], slim, 14))
+    def cord(tint, path, thick, sides=6):
+        colored(tint, lambda: shapes.tube(bm, [at @ Vector(p) for p in path], thick, sides))
+
+    def hug(z, across, off=0.004):
+        """The point on the back at the height z, so far across it."""
+        low = max((s for s in TORSO if s[0] <= z), key=lambda s: s[0])
+        high = min((s for s in TORSO if s[0] >= z), key=lambda s: s[0])
+        t = (z - low[0]) / max(high[0] - low[0], 1e-6)
+        _, wide, deep, back = (a + (b - a) * t for a, b in zip(low, high))
+        return (across, back + deep * math.sqrt(max(0.0, 1 - (across / wide) ** 2)) + off, z)
+
     for side in (-1, 1):
-        reach = rnd.uniform(0.0, 0.1)
-        arm = [at @ Vector((side * px, py, pz)) for px, py, pz in ((0.165, 0.0, 1.405), (0.225, -0.01, 1.33), (0.25, 0.0, 1.17), (0.215, -0.13 - reach, 1.06 + reach))]
-        colored(shirt, lambda line=arm: shapes.tube(bm, line, lambda t: 0.056 - 0.016 * t, 8))
-        hand = [arm[-1], at @ Vector((side * 0.16, -0.24 - reach, 1.05 + reach)), at @ Vector((side * 0.135, -0.3 - reach, 1.03 + reach))]
-        colored("#9a6b4e", lambda line=hand: shapes.tube(bm, line, lambda t: 0.03 + 0.012 * math.sin(t * math.pi), 7))
-    head = at @ Matrix.Diagonal((0.86, 1.0, 1.0, 1.0))
-    colored("#9a6b4e", lambda: shapes.lathe(bm, [(0.05, 1.47), (0.05, 1.53), (0.068, 1.56), (0.082, 1.61), (0.088, 1.66), (0.085, 1.7), (0.0, 1.71)], head, 12))
-    colored(rnd.choice(("#1d1512", "#3a2417", "#57504a")), lambda: shapes.lathe(bm, [(0.066, 1.565), (0.086, 1.61), (0.096, 1.66), (0.093, 1.705), (0.075, 1.745), (0.04, 1.765), (0.0, 1.768)], head @ Matrix.Translation((0, 0.02, 0)), 12))
-    if hat:
-        colored("#2c2622", lambda: shapes.lathe(bm, [(0.1, 1.705), (0.165, 1.7), (0.165, 1.708), (0.102, 1.725), (0.098, 1.79), (0.06, 1.815), (0.0, 1.8)], head, 14))
+        colored("#2c231e", lambda s=side: _oval(bm, [(0.0, 0.066, 0.078, 0), (0.45, 0.074, 0.084, 0.01), (0.88, 0.094, 0.112, 0.01)], at @ Matrix.Translation((s * 0.084, 0, 0)), 10))
+    colored(rnd.choice(VESTS) if wears == "vest" else shirt, lambda: _oval(bm, TORSO, at))
+    if wears == "vest":  # with its strap and buckle
+        cord("#4a4038", [hug(1.09, u) for u in (-0.1, -0.05, 0.0, 0.05, 0.1)], 0.009)
+    elif wears == "apron":
+        tie = [(z, wide + 0.004, deep + 0.005, back) for z, wide, deep, back in ((1.02, 0.161, 0.108, 0.002), (1.055, 0.16, 0.107, 0.0))]
+        colored("#c4b698", lambda: _oval(bm, tie, at))
+        for s in (-1, 1):  # its bow, and the strings that hang from it
+            knot = hug(1.04, 0.0, 0.012)
+            cord("#c4b698", [knot, (s * 0.04, knot[1] + 0.012, 1.065), (s * 0.068, knot[1] + 0.006, 1.05), (s * 0.04, knot[1] + 0.012, 1.025), knot], 0.008)
+            cord("#c4b698", [knot, (s * 0.022, knot[1] + 0.006, 0.96), (s * 0.034, knot[1] + 0.012, 0.87)], 0.008)
+            cord("#c4b698", [hug(1.43, s * 0.075), hug(1.47, s * 0.066)], 0.008)
+    else:
+        for s in (-1, 1):
+            cord("#3a2018", [hug(z, u) for z, u in ((0.98, 0.012 * s), (1.12, 0.016 * s), (1.24, 0.04 * s), (1.34, 0.066 * s), (1.41, 0.084 * s), (1.45, 0.092 * s))], 0.012)
+    for side in (-1, 1):
+        reach, lift = rnd.uniform(0.0, 0.12), rnd.uniform(-0.02, 0.12)
+        shoulder, elbow = Vector((side * 0.168, 0.016, 1.385)), Vector((side * 0.236, 0.03, 1.13))
+        wrist = Vector((side * 0.15, -0.21 - reach, 1.06 + lift))
+        cuff = elbow.lerp(wrist, 0.3)
+        sleeve = [at @ p for p in shapes.curve([shoulder, shoulder.lerp(elbow, 0.55) + Vector((side * 0.014, 0.004, 0)), elbow, cuff], 3)]
+        colored(shirt, lambda line=sleeve: shapes.tube(bm, line, lambda t: 0.064 - 0.02 * t, 10))
+        colored(shirt, lambda a=cuff, b=elbow.lerp(wrist, 0.42): shapes.tube(bm, [at @ a, at @ b], 0.049, 10), 0.85)
+        fore = [at @ p for p in (cuff, wrist, wrist + Vector((-side * 0.02, -0.075, -0.01)), wrist + Vector((-side * 0.03, -0.12, -0.03)))]
+        colored(skin, lambda line=fore: shapes.tube(bm, line, lambda t: 0.036 - 0.01 * math.sin(math.pi * min(1.0, t * 1.3)) - 0.008 * t, 8))
+    colored("#c9bfa6" if wears == "vest" else shirt, lambda: _oval(bm, [(1.468, 0.076, 0.066, 0.01), (1.505, 0.064, 0.064, 0.004), (1.522, 0.06, 0.06, 0.0)], at, 14), 0.85)
+    turn = at @ Matrix.Translation((0, 0, 1.5)) @ Matrix.Rotation(rnd.uniform(-0.5, 0.5), 4, "Z") @ Matrix.Rotation(rnd.uniform(-0.05, 0.28), 4, "X") @ Matrix.Translation((0, 0, -1.5))
+    colored(skin, lambda: _oval(bm, [(1.47, 0.054, 0.056, 0.006), (1.55, 0.052, 0.056, 0.004), (1.575, 0.058, 0.078, -0.012), (1.62, 0.071, 0.092, -0.004), (1.67, 0.076, 0.098, 0.0), (1.72, 0.072, 0.092, 0.0), (1.76, 0.05, 0.066, 0.0)], turn, 14, 1.0))
+    bun = not hat and rnd.random() < 0.45
+    low = 1.575 if bun else 1.592
+    colored(hair, lambda: _oval(bm, [(low, 0.05, 0.036, 0.046), (1.615, 0.068, 0.06, 0.04), (1.655, 0.081, 0.085, 0.022), (1.7, 0.083, 0.098, 0.012), (1.745, 0.072, 0.09, 0.008), (1.775, 0.046, 0.06, 0.006), (1.786, 0.012, 0.016, 0.004)], turn, 14, 1.0))
+    if bun:
+        colored(hair, lambda: shapes.lathe(bm, [(0.002, -0.044), (0.034, -0.03), (0.046, 0.0), (0.036, 0.028), (0.002, 0.042)], turn @ Matrix.Translation((0, 0.118, 1.69)), 10))
+    for s in (-1, 1):
+        colored(skin, lambda s=s: _oval(bm, [(-0.03, 0.004, 0.008, 0), (-0.012, 0.009, 0.015, 0), (0.014, 0.011, 0.02, 0.004), (0.032, 0.005, 0.012, 0.006)], turn @ Matrix.Translation((s * 0.083, 0.002, 1.65)) @ Matrix.Rotation(s * 0.25, 4, "Y"), 8, 1.0))
+    if hat and rnd.random() < 0.5:  # a flat cap
+        colored("#40362c", lambda: _oval(bm, [(1.693, 0.086, 0.104, 0.006), (1.715, 0.098, 0.12, -0.002), (1.75, 0.104, 0.128, -0.008), (1.778, 0.086, 0.106, -0.012), (1.79, 0.02, 0.03, -0.012)], turn, 16, 1.0))
+    elif hat:  # a felt hat, with its band
+        brim = [(1.712, 0.09, 0.106, 0.004), (1.7, 0.134, 0.156, 0.0), (1.706, 0.136, 0.158, 0.0), (1.722, 0.093, 0.109, 0.004)]
+        colored("#4a4037", lambda: _oval(bm, brim, turn, 18, 1.0))
+        colored("#17110e", lambda: _oval(bm, [(1.72, 0.0925, 0.1085, 0.004), (1.748, 0.0895, 0.105, 0.004)], turn, 18, 1.0))
+        colored("#4a4037", lambda: _oval(bm, [(1.746, 0.0885, 0.104, 0.004), (1.8, 0.08, 0.096, 0.002), (1.826, 0.056, 0.082, 0.0), (1.812, 0.012, 0.05, 0.0)], turn, 18, 1.0))
 
 
 def goods(w, kind, x0, x1, z, y, glow, lamp, sides=9):
@@ -645,7 +713,7 @@ class Shop:
 
     sign: str
     front: str  # the woodwork's paint, one of make_materials
-    sells: str = "tins"
+    sells: str = "tins"  # one of TINTS, or a playhouse's seats
     door: float = 0.5
     glow: float = 1.2  # 0 when it is closed for the night
     font: str = "Teko"
@@ -690,7 +758,7 @@ def shopfront(w, x0, x1, shop, text_mesh):
             if s1 - s0 > 0.3:
                 display(w, s0, s1, shop, at, text_mesh)
         doorway(w, d0, d1, shop, at, s0=d0 > a, s1=d1 < b)
-        interior(w, a, b, shop, lamp, at)
+        interior(w, a, b, shop, lamp, at, text_mesh)
         if shop.glow > 0.3:
             power = 95 * shop.glow * (b - a) / 4
             w.light((middle, -0.12, 1.9), b - a, 2.2, power)
@@ -756,6 +824,9 @@ def display(w, x0, x1, shop, lamp, text_mesh):
     quad(stage, ((x0, y + 0.02, SILL), (x1, y + 0.02, SILL), (x1, 0.8, SILL), (x0, 0.8, SILL)))
     panel(stage, x0, x1, SILL, SILL + 0.36, 0.8)
     w.paint(first, "#7a5c3a", shop.glow, lamp)
+    if shop.sells == "seats":
+        playbill(w, (x0 + x1) / 2, SILL + 0.02, min(0.66, x1 - x0 - 0.16), text_mesh, shop.glow, lamp)
+        return
     goods(w, shop.sells, x0 + 0.08, x1 - 0.08, SILL, 0.34, shop.glow * 1.5, lamp)
     goods(w, shop.sells, x0 + 0.05, x1 - 0.05, SILL + 0.16, 0.62, shop.glow * 1.3, lamp)
     first = len(stage.faces)
@@ -763,6 +834,49 @@ def display(w, x0, x1, shop, lamp, text_mesh):
     w.paint(first, "#94734a", shop.glow, lamp)
     if rnd.random() < 0.6:
         show_card(w, rnd.uniform(x0 + 0.3, x1 - 0.4), SILL + 0.02, shop, text_mesh, lamp)
+
+
+def playbill(w, x, z, wide, text_mesh, glow, lamp):
+    """Tonight's bill in a gilt frame, stood in the window: an owl over the band's name."""
+    stage = w.part("inside")
+    tall = 1.52
+    lean = Matrix.Translation((x, 0.3, z)) @ Matrix.Rotation(-0.1, 4, "X")
+
+    def lay(tint, bright, shape):
+        first = len(stage.faces)
+        shape()
+        w.paint(first, tint, glow * bright, lamp)
+
+    def plate(half, low, high, out):
+        quad(stage, [lean @ Vector(p) for p in ((-half, -out, low), (half, -out, low), (half, -out, high), (-half, -out, high))])
+
+    def write(text, font, size, up):
+        word = text_mesh(text, font, size, fine=False)
+        fit = min(1.0, (wide - 0.14) / word.dimensions.x)
+        word.data.transform(lean @ Matrix.Translation((0, -0.034, up)) @ Matrix.Scale(fit, 4) @ word.matrix_world.to_3x3().to_4x4())
+        S.unfold(word)
+        stage.from_mesh(word.data)
+        bpy.data.objects.remove(word)
+
+    def disc(across, up, radius, out, tall=1.0):
+        shapes.lathe(stage, [(radius, 0.0), (radius, 0.003), (0.0, 0.003)], lean @ Matrix.Translation((across, -out, up)) @ shapes.FRONT @ Matrix.Diagonal((1, tall, 1, 1)), 20)
+
+    lay("#b98a3c", 1.0, lambda: shapes.block(stage, (0, -0.008, tall / 2), (wide, 0.036, tall), 0.01, lean, segments=1))
+    lay("#cdbb90", 1.5, lambda: plate(wide / 2 - 0.035, 0.035, tall - 0.035, 0.028))
+    lay("#4a1610", 0.6, lambda: plate(wide / 2 - 0.05, 0.66, tall - 0.05, 0.03))
+    owl = 1.08
+    lay("#7d4413", 0.5, lambda: disc(0, owl, 0.2, 0.031, 1.15))
+    for s in (-1, 1):
+        tuft = [(s * 0.17, owl + 0.12), (s * 0.05, owl + 0.2), (s * 0.19, owl + 0.31)]
+        lay("#7d4413", 0.5, lambda t=tuft[::s]: stage.faces.new([stage.verts.new(lean @ Vector((a, -0.032, b))) for a, b in t]))
+        for radius, tint, out in ((0.088, "#2a1710", 0.034), (0.074, "#e2c682", 0.037), (0.034, "#17100c", 0.04)):
+            lay(tint, 0.9, lambda s=s, r=radius, o=out: disc(s * 0.085, owl + 0.04, r, o))
+    beak = [(-0.03, owl - 0.02), (0.0, owl - 0.1), (0.03, owl - 0.02)]
+    lay("#2a1710", 1.6, lambda: stage.faces.new([stage.verts.new(lean @ Vector((a, -0.042, b))) for a, b in beak]))
+    lay("#5a1c14", 1.4, lambda: write("The Brass", "Pacifico", 0.13, 0.55))
+    lay("#2a1710", 1.4, lambda: write("OWLS", "Teko", 0.34, 0.36))
+    lay("#5a1c14", 1.4, lambda: write("STALLS 10¢", "Teko", 0.14, 0.17))
+    lay("#2a1710", 1.4, lambda: plate(wide / 2 - 0.1, 0.085, 0.095, 0.03))
 
 
 def show_card(w, x, z, shop, text_mesh, lamp):
@@ -844,7 +958,43 @@ def door(w, material, x0, x1, z0, z1, y, glazed):
     shapes.lathe(brass, [(0.012, 0.0), (0.012, 0.03), (0.026, 0.04), (0.03, 0.054), (0.022, 0.068), (0.0, 0.072)], Matrix.Translation((hold, y - 0.026, 1.06)) @ shapes.FRONT, 14)
 
 
-def interior(w, x0, x1, shop, lamp, at):
+def foyer(w, x0, x1, back, glow, at, text_mesh):
+    """A playhouse's foyer: red carpet up to velvet curtains, and a box to buy a seat from."""
+    bm = w.part("inside")
+
+    def lay(tint, bright, shape, own=0.0):
+        first = len(bm.faces)
+        shape()
+        w.paint(first, tint, glow * bright, at, own)
+
+    middle = (x0 + x1) / 2
+    lay("#6a1712", 1.2, lambda: quad(bm, ((middle - 0.9, 0.2, 0.03), (middle + 0.9, 0.2, 0.03), (middle + 0.9, back, 0.03), (middle - 0.9, back, 0.03))))
+    for a, b in ((x0 - 0.05, middle - 0.24), (middle + 0.24, x1 + 0.05)):
+        drape(w, a, b, 0.03, 2.62, back - 0.12, "#8a1c16", glow * 0.75, (b - a) * 4.5, 0.07)
+    lay("#3a120c", 0.5, lambda: panel(bm, middle - 0.5, middle + 0.5, 0.03, 2.6, back - 0.02))
+    # The pelmet over them, with a gilt fringe.
+    drape(w, x0 - 0.05, x1 + 0.05, 2.36, 2.92, back - 0.26, "#741712", glow * 0.8, (x1 - x0) * 3, 0.04)
+    lay("#c2913e", 1.3, lambda: panel(bm, x0 - 0.05, x1 + 0.05, 2.33, 2.38, back - 0.31))
+    # The ticket box stands to one side, lit within.
+    box, half = x0 + 0.62, 0.46
+    y = back - 1.25
+    lay("#5c1812", 1.3, lambda: crate(bm, box - half, box + half, 0.03, 1.02, y, y + 0.7))
+    lay("#c2913e", 1.5, lambda: crate(bm, box - half - 0.03, box + half + 0.03, 1.02, 1.07, y - 0.04, y + 0.74))
+    lay("#5c1812", 1.3, lambda: crate(bm, box - half - 0.03, box + half + 0.03, 1.98, 2.3, y - 0.04, y + 0.74))
+    for s in (-1, 1):
+        lay("#c2913e", 1.4, lambda s=s: crate(bm, box + s * half - 0.025, box + s * half + 0.025, 1.07, 1.98, y, y + 0.05))
+    lay("#d9b070", 0.8, lambda: panel(bm, box - half, box + half, 1.07, 1.98, y + 0.66), 1.0)
+    figure(w, box, y + 0.42, 0.02, 1.62, glow * 0.7, at, False)
+    word = text_mesh("TICKETS", "Teko", 0.26, fine=False)
+    word.data.transform(Matrix.Translation((box, y - 0.045, 2.13)) @ word.matrix_world.to_3x3().to_4x4())
+    S.unfold(word)
+    lay("#ffdf9c", 1.0, lambda: bm.from_mesh(word.data), 1.0)
+    bpy.data.objects.remove(word)
+    for k in range(3):
+        pendant(w, x0 + (x1 - x0) * (k + 0.5) / 3, 1.5, 2.45, 0.6, glow, at)
+
+
+def interior(w, x0, x1, shop, lamp, at, text_mesh):
     """The shop itself: shelves of stock along its back wall, a counter, and its lamps."""
     glow, rnd = shop.glow, w.rnd
     deep = 3.0
@@ -854,6 +1004,9 @@ def interior(w, x0, x1, shop, lamp, at):
         dress(w, x0 - 0.1 if side < 0 else x1 + 0.1, -side, 0.12, deep, paper, glow, at)
     bm = w.part("inside")
     back = 0.12 + deep
+    if shop.sells == "seats":
+        foyer(w, x0, x1, back, glow, at, text_mesh)
+        return
     for z in (0.95, 1.38, 1.8, 2.2):
         first = len(bm.faces)
         sweep(bm, [(0, 0.0), (0.26, 0.0), (0.26, -0.03), (0, -0.03)], (x0, back, z), (x1, back, z), ends=(False, False))
@@ -1233,7 +1386,7 @@ RIGHT = (
 
 
 # The doors under the marquee: see theatre.py.
-PALACE = Shop("PALACE", "front_red", "boxes", 0.5, 1.7, pane="STALLS 10¢")
+PALACE = Shop("PALACE", "front_red", "seats", 0.5, 1.7)
 RECORDS = Shop("RECORDS", "front_blue", "books", 0.85, 1.0, pane="NEEDLES")
 AUTOMAT = Shop("Automat", "front_cream", "loaves", 0.5, 1.5, "Pacifico", "gold", riser="tile", pane="OPEN ALL NIGHT")
 BARBER = Shop("BARBER", "front_red", "bottles", 0.15, 1.1, letters="letter", pane="SHAVE 15¢")
