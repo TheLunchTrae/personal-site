@@ -10,7 +10,8 @@ and each is rendered from the fixed point scene.json gives it:
   fogged the way the web scene fogs the baked geometry, so the two meet
   without a seam: toward the same soft sky, mixed in the same display colors
   (after AgX, sRGB encoded, which keeps dark silhouettes dark through the
-  haze).
+  haze). Past the baked geometry the air thickens by "haze" for each meter, so
+  what is far off sinks into the sky.
 - sky.png: the sky alone, small and soft, which the web scene fogs toward.
 """
 
@@ -161,7 +162,7 @@ def render_backdrop(backdrop):
     result = displayed("backdrop-color", color)
     # The sky has no surface, so it stays as rendered, clouds and all.
     fog = backdrop["fog"]
-    amount = np.where(depth > 0.01, np.minimum(1.0 - np.exp(-((fog["density"] * depth) ** 2)), fog["max"]), 0.0)[..., None]
+    amount = np.where(depth > 0.01, 1.0 - (1.0 - np.minimum(1.0 - np.exp(-((fog["density"] * depth) ** 2)), fog["max"])) * np.exp(-backdrop["haze"] * depth), 0.0)[..., None]
     result[..., :3] = decode(encode(result[..., :3]) * (1.0 - amount) + encode(soft[..., :3]) * amount)
     result[..., 3] = 1.0
     # The mix is already display color: write it with only the sRGB encoding.

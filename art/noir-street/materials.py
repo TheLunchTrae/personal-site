@@ -483,16 +483,15 @@ def tower():
     wall = t.lt(t.abs(nrm[2]), 0.5)
     faces_x = t.gt(t.abs(nrm[0]), t.abs(nrm[1]))
     u = t.mix_float(faces_x, p[0], p[1])
-    lu = t.fract(t.math("DIVIDE", u, 1.6))
-    lv = t.fract(t.math("DIVIDE", p[2], 3.0))
-    window = t.mul(t.mul(t.band(lu, 0.2, 0.8), t.band(lv, 0.3, 0.85)), wall)
-    cell = t.combine(t.floor(t.math("DIVIDE", u, 1.6)), t.floor(t.math("DIVIDE", p[2], 3.0)), seed)
-    lit = t.lt(t.white(cell).outputs["Value"], 0.3)
-    hue = t.ramp(t.white(t.add(t.floor(t.math("DIVIDE", u, 1.6)), 7.0)).outputs["Value"], [(0.0, rgba("#ff9c52")), (0.7, rgba("#ffcf8a")), (1.0, rgba("#e8b070"))])
+    column, floor = t.math("DIVIDE", u, 1.5), t.math("DIVIDE", p[2], 3.1)
+    window = t.mul(t.mul(t.band(t.fract(column), 0.3, 0.72), t.band(t.fract(floor), 0.28, 0.76)), wall)
+    chance = t.white(t.combine(t.floor(column), t.floor(floor), seed))
+    lit = t.ramp(chance.outputs["Value"], [(0.0, (1, 1, 1, 1)), (0.1, (0.45, 0.45, 0.45, 1)), (0.22, (0.12, 0.12, 0.12, 1)), (0.3, (0, 0, 0, 1))])
+    hue = t.ramp(t.separate(chance.outputs["Color"])[0], [(0.0, rgba("#ff8a3c")), (0.6, rgba("#ffb868")), (1.0, rgba("#e0b080"))])
     tone = t.ramp(seed, [(0.0, rgba("#1e1916")), (0.5, rgba("#2a221d")), (1.0, rgba("#191719"))])
     color = t.mix_color(window, tone, rgba("#050506"))
     bsdf = t.principled(
-        **{"Base Color": color, "Roughness": 0.7, "Emission Color": hue, "Emission Strength": t.mul(t.mul(window, lit), 4.0)}
+        **{"Base Color": color, "Roughness": 0.7, "Emission Color": hue, "Emission Strength": t.mul(t.mul(window, lit), 1.6)}
     )
     t.output(bsdf.outputs[0])
     return mat

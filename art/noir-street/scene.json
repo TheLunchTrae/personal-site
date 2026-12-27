@@ -21,7 +21,7 @@
   "finest": ["Corner", "Machine", "Crank", "Pillar"],
   "metals": ["Machine", "Crank"],
   "unlit": ["Neon_", "LampGlass", "Machine_Eyes"],
-  "backdrop": { "from": [0, 2, -15], "fog": { "density": 0.018, "max": 0.35 } },
+  "backdrop": { "from": [0, 2, -15], "fog": { "density": 0.018, "max": 0.35 }, "haze": 0.005 },
   "environments": {
     "environment": { "from": [0, 1.7, 0.1], "hide": ["Machine", "Machine_Live", "Crank", "RenderOnly"] },
     "probe": { "from": [0, 3, -14], "hide": [] }
