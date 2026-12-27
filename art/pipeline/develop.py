@@ -100,6 +100,9 @@ def main():
             tint = channels(bakes / f"{name}_reflectance.exr")
             tint[..., :3] = srgb(np.clip(tint[..., :3], 0, 1))
             save_data(tint, bakes / f"{name}_tint.png")
+        # At full size, an atlas's images take gigabytes, so they go before the next one's load.
+        scene.compositing_node_group = None
+        bpy.data.batch_remove([*bpy.data.node_groups, *(img for img in bpy.data.images if img.type == "IMAGE")])
         print("developed", name, flush=True)
 
 
