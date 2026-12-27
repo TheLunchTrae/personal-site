@@ -887,11 +887,15 @@ def show_card(w, x, z, shop, text_mesh, lamp):
     glow = max(shop.glow, 0.1)
     lean = Matrix.Translation((x + 0.12, 0.16, z)) @ Matrix.Rotation(-0.185, 4, "X")
     ink = w.rnd.choice(INKS)
+    texels = stage.faces.layers.float["texels"]
 
     def lay(shape, tint, bright):
         first = len(stage.faces)
         shape()
         w.paint(first, tint, glow * bright, lamp)
+        # The lettering is small, and it is there to be read.
+        for face in stage.faces[first:]:
+            face[texels] = 3.0
 
     def plate(x0, x1, z0, z1, out):
         quad(stage, [lean @ Vector(p) for p in ((x0, -out, z0), (x1, -out, z0), (x1, -out, z1), (x0, -out, z1))])
