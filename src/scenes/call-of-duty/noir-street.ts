@@ -30,6 +30,9 @@ const LANTERNS = [
   [7.2, 4.55, -24, 1.35],
   [-2.6, 4.55, -35.5, 1.35],
 ] as const;
+/** The truck's headlamps, from the Blender scene, and which way they shine. */
+const HEADLAMPS = [new THREE.Vector3(4.29, 1.25, -2.5), new THREE.Vector3(3.19, 1.25, -3.08)];
+const HEADLAMPS_AIM = new THREE.Vector3(-0.459, -0.208, 0.864);
 /** The baked meshes that lie on the ground and mirror the scene. */
 const GROUND: ReadonlySet<string> = new Set(['Baked_Corner', 'Baked_GroundNear', 'Baked_GroundFar', 'Baked_Canal']);
 /** The machine's corner, whose panorama was taken there. */
@@ -45,8 +48,8 @@ const CLOSE: ReadonlySet<string> = new Set(art.close.map((atlas) => `Baked_${atl
 /** The meshes whose own textures are fine enough to stand beside. */
 const FINEST: ReadonlySet<string> = new Set(art.finest.map((atlas) => `Baked_${atlas}`));
 const MANHOLE = new THREE.Vector3(2.4, 0, -6);
-/** Where the worm's glow shows: in the middle of its open mouth. */
-const WORM_GLOW = new THREE.Vector3(10.3, 17.6, -61);
+/** Where the worm's glow shows: deep in its throat. */
+const WORM_GLOW = new THREE.Vector3(10.8, 21.5, -66.5);
 /** The quay, where the plaza's ground ends. */
 const PLAZA_END = -38;
 
@@ -568,7 +571,7 @@ export class NoirStreet {
     this.wormGlow = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: glowTexture(),
-        color: '#ffd860',
+        color: '#ff8a38',
         blending: THREE.AdditiveBlending,
         transparent: true,
         depthWrite: false,
@@ -577,7 +580,6 @@ export class NoirStreet {
       }),
     );
     this.wormGlow.position.copy(WORM_GLOW);
-    this.wormGlow.scale.setScalar(9);
     this.wormGlow.renderOrder = 1;
     this.root.add(this.wormGlow);
     this.lamps.set(this.wormGlow.material, WORM_POWER);
@@ -706,7 +708,7 @@ export class NoirStreet {
     // The worm breathes: its tip swells and fades slowly.
     const breath = 0.5 + 0.5 * Math.sin(time * 0.9);
     this.wormGlow.material.opacity = 0.55 + breath * 0.45;
-    this.wormGlow.scale.setScalar(8 + breath * 2.5);
+    this.wormGlow.scale.setScalar(5.5 + breath * 2);
     for (const [i, puff] of this.steam.entries()) {
       const age = (time * 0.18 + i / this.steam.length) % 1;
       puff.position.set(MANHOLE.x + Math.sin(i * 2.1 + age * 2) * 0.2, 0.1 + age * 2.6, MANHOLE.z + age * 0.5);
@@ -812,6 +814,16 @@ export class NoirStreet {
       cone.position.set(x, y / 2, z);
       cone.renderOrder = 2;
       this.root.add(cone);
+    }
+    // The headlamps' beams, from each lamp to about where they meet the ground.
+    const reach = 6;
+    for (const at of HEADLAMPS) {
+      const beam = new THREE.Mesh(geometry, material);
+      beam.scale.set(1.25, reach, 1.25);
+      beam.position.copy(at).addScaledVector(HEADLAMPS_AIM, reach / 2);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), HEADLAMPS_AIM);
+      beam.renderOrder = 2;
+      this.root.add(beam);
     }
   }
 

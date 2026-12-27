@@ -108,7 +108,7 @@ def loop(bm, x0, x1, z0, z1, y, section):
 # ------------------------------------------------------------------ materials
 def make_materials():
     def coat(name, tone, dirt, **more):
-        return M.worn(name, tone, "#5b4f45", **{"coat_rough": 0.3, "metal_rough": 0.6, "chips": 0.17, "tarnish": dirt, "tarnish_amount": 0.75, "rust": 0.0, "size": 2.0, "foot": 0.6, "beads": 0.6, "rays": 4, **more})
+        return M.worn(name, tone, "#5b4f45", **{"coat_rough": 0.3, "metal_rough": 0.6, "chips": 0.17, "tarnish": dirt, "tarnish_amount": 0.75, "rust": 0.0, "size": 2.0, "foot": 0.6, "beads": 0.15, "rays": 4, **more})
 
     return {
         "masonry": M.masonry(),
@@ -643,7 +643,7 @@ def shopfront(w, x0, x1, shop, text_mesh):
         doorway(w, d0, d1, shop, at, s0=d0 > a, s1=d1 < b)
         interior(w, a, b, shop, lamp, at)
         if shop.glow > 0.3:
-            w.light((middle, -0.12, 1.9), b - a, 2.2, 34 * shop.glow * (b - a) / 4)
+            w.light((middle, -0.12, 1.9), b - a, 2.2, 95 * shop.glow * (b - a) / 4)
     signboard(w, x0, x1, shop, text_mesh)
     if shop.awning:
         awning(w, x0 + 0.1, x1 - 0.1, shop.awning)
@@ -710,11 +710,36 @@ def display(w, x0, x1, shop, lamp, text_mesh):
     crate(stage, x0 + 0.03, x1 - 0.03, SILL, SILL + 0.16, 0.52, 0.74)
     w.paint(first, "#94734a", shop.glow, lamp)
     if rnd.random() < 0.6:
-        # A card stood in the window.
+        show_card(w, rnd.uniform(x0 + 0.3, x1 - 0.4), SILL + 0.02, shop, text_mesh, lamp)
+
+
+def show_card(w, x, z, shop, text_mesh, lamp):
+    """A hand-lettered price card, leaning in the window."""
+    stage = w.part("inside")
+    glow = max(shop.glow, 0.1)
+    lean = Matrix.Translation((x + 0.12, 0.16, z)) @ Matrix.Rotation(-0.185, 4, "X")
+    ink = w.rnd.choice(INKS)
+
+    def lay(shape, tint, bright):
         first = len(stage.faces)
-        cx, cz = rnd.uniform(x0 + 0.3, x1 - 0.4), SILL + 0.02
-        quad(stage, ((cx, 0.16, cz), (cx + 0.24, 0.16, cz), (cx + 0.24, 0.22, cz + 0.32), (cx, 0.22, cz + 0.32)))
-        w.paint(first, "#d8c79c", max(shop.glow, 0.1) * 1.4, lamp)
+        shape()
+        w.paint(first, tint, glow * bright, lamp)
+
+    def plate(x0, x1, z0, z1, out):
+        quad(stage, [lean @ Vector(p) for p in ((x0, -out, z0), (x1, -out, z0), (x1, -out, z1), (x0, -out, z1))])
+
+    def write(text, size, up):
+        word = text_mesh(text, "Teko", size, fine=False)
+        word.data.transform(lean @ Matrix.Translation((0, -0.003, up)) @ word.matrix_world.to_3x3().to_4x4())
+        S.unfold(word)
+        stage.from_mesh(word.data)
+        bpy.data.objects.remove(word)
+
+    lay(lambda: plate(-0.13, 0.13, 0.0, 0.34, 0.0), "#cdbb90", 0.9)
+    lay(lambda: plate(-0.118, 0.118, 0.245, 0.328, 0.0015), ink, 0.9)
+    lay(lambda: write(w.rnd.choice(("SALE", "NEW", "TODAY", "BEST")), 0.085, 0.287), "#cdbb90", 0.9)
+    lay(lambda: write(w.rnd.choice(("10¢", "25¢", "50¢", "$1", "$2")), 0.17, 0.14), ink, 0.9)
+    lay(lambda: plate(-0.08, 0.08, 0.034, 0.042, 0.0015), ink, 0.9)
 
 
 def doorway(w, x0, x1, shop, lamp, s0, s1):
@@ -922,6 +947,25 @@ def entrance(w, x, material, glow=0.9):
     room(w, x0 - 0.1, x1 + 0.1, 0.33, top + 0.1, y + 0.06, 2.2, "#8a6a42", glow, at)
     if glow > 0:
         pendant(w, *lamp, 0.4, glow, at)
+    # Stairs climb away from the door, beside a banister.
+    bm = w.part("inside")
+    left, right = x - 0.3, x + 0.7
+    for part, tint in (("tread", "#6b4a2c"), ("riser", "#94805c")):
+        first = len(bm.faces)
+        for k in range(9):
+            near, up = y + 0.62 + 0.22 * k, 0.33 + 0.19 * (k + 1)
+            if part == "tread":
+                shapes.block(bm, ((left + right) / 2, near + 0.1, up - 0.015), (right - left, 0.26, 0.03), 0.006, segments=1)
+            else:
+                quad(bm, ((left, near, up - 0.19), (right, near, up - 0.19), (right, near, up - 0.03), (left, near, up - 0.03)))
+        w.paint(first, tint, glow, at)
+    first = len(bm.faces)
+    for k in range(9):
+        near, up = y + 0.7 + 0.22 * k, 0.33 + 0.19 * (k + 1)
+        shapes.tube(bm, [(left, near, up), (left, near, up + 0.82)], 0.014, 6)
+    shapes.tube(bm, [(left, y + 0.6, 1.24), (left, y + 2.1, 1.24 + 1.5 * 0.19 / 0.22)], 0.03, 8)
+    shapes.lathe(bm, [(0.05, 0.0), (0.045, 0.9), (0.065, 0.93), (0.05, 0.97), (0.0, 1.0)], Matrix.Translation((left, y + 0.56, 0.33)), 10)
+    w.paint(first, "#4a2c18", glow, at)
 
 
 def ledge(w, z, kind="course"):

@@ -385,7 +385,7 @@ def _material():
     hide = t.mix_color(t.mul(worn, 0.8), hide, t.mix_color(fine, rgba("#8f7a50"), rgba("#cdb88a")))
     raw = t.mix_color(middle, rgba("#42221f"), rgba("#8a5c4c"))
     raw = t.mix_color(t.mul(step(fine, 0.5, 0.7), 0.5), raw, rgba("#a8806a"))
-    gore = t.mix_color(step(fine, 0.4, 0.62), rgba("#280c0c"), rgba("#6e2a20"))
+    gore = t.mix_color(step(fine, 0.4, 0.62), rgba("#1c0706"), rgba("#5a1a14"))
     tone = t.mix_color(step(plate, 0.3, 0.7), raw, hide)
     tone = t.mix_color(flesh, tone, gore)
     crust = t.mul(step(t.add(hollow, t.mul(t.sub(middle, 0.5), 0.7)), 0.4, 0.85), 0.75)
@@ -396,9 +396,9 @@ def _material():
     veins = t.node("ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE", inputs={"Scale": 2.6})
     t.set(veins, "Vector", pos)
     web = step(veins.outputs["Distance"], 0.01, 0.14)
-    heat = t.mul(t.math("POWER", shine, 1.5), t.mix_float(web, 0.3, 1.0))
+    heat = t.mul(t.math("POWER", shine, 2.4), t.mix_float(web, 0.15, 1.0))
     heat = t.mul(heat, t.mix_float(middle, 0.55, 1.35))
-    color = t.ramp(shine, [(0.0, rgba("#a83408")), (0.5, rgba("#ee8a18")), (1.0, rgba("#ffc84a"))])
+    color = t.ramp(shine, [(0.0, rgba("#7a1a04")), (0.55, rgba("#d8500c")), (1.0, rgba("#ff9a2c"))])
 
     wet = step(t.noise(t.combine(t.mul(around, 2.2), t.mul(along, 0.35), 3.0), 1.0, detail=5.0).outputs["Fac"], 0.42, 0.62)
     gloss = t.mix_float(plate, 0.3, t.mix_float(wet, 0.55, 0.34))
@@ -446,7 +446,7 @@ def _ember(name, cells, low, high):
     t.set(net, "Vector", t.combine(*(t.add(p, t.mul(w, 1.0 / cells)) for p, w in zip(t.separate(pos), warp))))
     open_ = t.ramp(net.outputs["Distance"], [(0.02, (0, 0, 0, 1)), (0.22, (1, 1, 1, 1))])
     heat = t.mul(t.mix_float(open_, 0.35, 1.0), t.mix_float(churn.outputs["Fac"], low, high))
-    color = t.ramp(t.mul(heat, 0.3), [(0.03, rgba("#b03c04")), (0.3, rgba("#f08a10")), (0.9, rgba("#ffd866"))])
+    color = t.ramp(t.mul(heat, 0.3), [(0.03, rgba("#8a2404")), (0.3, rgba("#e8640c")), (0.9, rgba("#ffc04a"))])
     bsdf = t.principled(**{"Base Color": rgba("#2a1206"), "Roughness": 0.3, "Emission Color": color, "Emission Strength": heat})
     t.output(bsdf.outputs[0])
     return mat
@@ -491,12 +491,15 @@ def worm():
         parts.append(shapes.finished(name, bm, material, 60))
     x, y, z = TIP
     bm = bmesh.new()
-    I.ball(bm, body.place(np.array([7.4]), np.array([0.0]), np.array([0.0]))[0], 1.25, 20)
+    I.ball(bm, body.place(np.array([8.8]), np.array([0.0]), np.array([0.0]))[0], 1.1, 20)
     parts.append(shapes.finished("GatewormGlow", bm, _ember("GatewormGlow", 1.7, 1.2, 5.0), 80))
     for part in parts:
         part["bake"] = "Worm"
         part["laid_out"] = "rectangles"
-    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 60_000, 2.0, parts, only=False)
+    _shine("GatewormLight", (x, y - 4.5, z - 3.0), 28_000, 2.0, parts, only=False)
     # What the burning city throws back up at it, from low on the left.
-    _shine("GatewormUnder", (-9.0, 36.0, 3.0), 95_000, 3.0, parts, only=True)
-    return parts, [x, y, z - 1.6]
+    _shine("GatewormUnder", (-9.0, 36.0, 3.0), 30_000, 3.0, parts, only=True)
+    # The throat lights its teeth from behind, so that they stand dark against it.
+    throat = body.place(np.array([4.6]), np.array([0.0]), np.array([0.0]))[0]
+    _shine("GatewormThroat", throat, 650, 0.6, parts, only=True)
+    return parts, throat.tolist()

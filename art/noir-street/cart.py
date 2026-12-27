@@ -440,7 +440,7 @@ def _lantern(prop, mats):
         shapes.lathe(glass, [(0.036, 0.09), (0.05, 0.11), (0.058, 0.14), (0.055, 0.17), (0.044, 0.195), (0.033, 0.213)], at, 20)
         shapes.lathe(flame, [(0.0, 0.092), (0.012, 0.1), (0.015, 0.113), (0.011, 0.13), (0.005, 0.15), (0.0, 0.165)], at, 8)
         # The flame is too small to light the fruit without noise, so a lamp inside it does.
-        prop.light("CartLantern", "POINT", at @ Vector((0, 0, 0.125)), 45, rgba("#ffb46a")[:3], shadow_soft_size=0.02)
+        prop.light("CartLantern", "POINT", at @ Vector((0, 0, 0.125)), 80, rgba("#ffb46a")[:3], shadow_soft_size=0.02)
     prop.add("Lantern", tin, mats["lantern_tin"], 45)
     prop.add("Flame", flame, mats["flame"], 80).visible_shadow = False
     return glass

@@ -678,8 +678,8 @@ def _lamps(prop, mats):
     prop.add("TailGlass", red, mats["tail_glass"], 60, closed=False)
     prop.live("LampGlassTruck", lens, mats["headlamp"])
     for s in (-1, 1):
-        aim = Matrix.Translation((s * 0.62, -2.05, 1.25)) @ Matrix.Rotation(math.radians(-82), 4, "X")
-        prop.light(f"Headlamp{s}", "SPOT", aim, 900, (1.0, 0.694, 0.352), spot_size=math.radians(55), spot_blend=0.6, shadow_soft_size=0.08)
+        aim = Matrix.Translation((s * 0.62, -2.05, 1.25)) @ Matrix.Rotation(math.radians(-78), 4, "X")
+        prop.light(f"Headlamp{s}", "SPOT", aim, 3500, (1.0, 0.694, 0.352), spot_size=math.radians(55), spot_blend=0.6, shadow_soft_size=0.08)
 
 
 def _inside(prop, mats):

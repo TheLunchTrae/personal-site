@@ -246,6 +246,11 @@ const FRAGMENT_HEAD = /* glsl */ `
   // one where the texture averages bumps that point different ways.
   vec3 bumped(vec3 normal, float roughness) {
     vec3 bump = texture2D(bumpMap, vMapUv).xyz * 2.0 - 1.0;
+    #ifdef STANDING_WATER
+      // Rain fills a stone's grain, so light rolls over its shoulders instead of
+      // breaking off at each one: mostly the shape is left, from a blurred copy.
+      bump = mix(bump, texture2D(bumpMap, vMapUv, 2.0).xyz * 2.0 - 1.0, 0.7);
+    #endif
     // Smooth ground is standing water, which is level. The image's compression
     // leaves faint blocks there, which would break up a sharp reflection.
     #if !defined(CLOSE_UP) || defined(STANDING_WATER)
@@ -276,14 +281,20 @@ const FRAGMENT_HEAD = /* glsl */ `
     // Never finer than a few texels, or the edges of a sharp image show its steps.
     float tall = max(smeared, 2.5 / size.y);
     float texels = smeared * size.y;
-    float level = log2(1.0 + texels * max(facing, 0.125));
     // In a sharp image a lamp is so bright that any share of it fills a texel, so
     // there each sample counts for less the brighter it is: Karis's average.
     float even = smoothstep(2.0, 12.0, texels);
     vec3 light = vec3(0.0);
     float total = 0.0;
-    for (int i = 0; i < 8; i++) {
-      float offset = (float(i) - 3.5) / 8.0 * tall;
+    for (int i = 0; i < 12; i++) {
+      // A streak is bright at its heart and has no end, only a long fade, as GGX
+      // does. So samples crowd its middle and thin out along its tails, where each
+      // takes in as much of the image as lies between it and the next.
+      float u = (float(i) - 5.5) / 6.0;
+      float fall = 1.0 - u * u;
+      float offset = 0.4 * u / fall * tall;
+      float gap = 0.4 * (1.0 + u * u) / (fall * fall) / 6.0 * tall;
+      float level = log2(1.0 + even * size.y * max(gap, tall * max(facing, 0.125)));
       float aside = (fract(float(i) * 0.618 + 0.3) - 0.5) * 2.5 / size.x * (1.0 - even);
       vec3 found = textureLod(mirrorMap, at + vec2(aside, offset), level).rgb;
       float weight = mix(1.0 / (1.0 + max(max(found.r, found.g), found.b)), 1.0, even);
@@ -353,6 +364,22 @@ const FRAGMENT_HEAD = /* glsl */ `
       }
       return tilt;
     }
+
+    // What a surface reflects of its surroundings and the lamps, given how open
+    // to them the pipeline found the spot.
+    vec3 shineOf(vec3 normal, vec3 flatNormal, vec3 dir, vec3 reflectance, float roughness, float openness) {
+      float facing = clamp(-dot(normal, dir), 0.02, 1.0);
+      vec3 mirrored = reflect(dir, normal);
+      vec3 seen = relit(probeLight(mirrored, roughness));
+      #ifdef GROUND_MIRROR
+        seen = mix(seen, mirrorLight(mirrored, roughness, facing), smoothstep(0.6, 0.86, normal.y));
+      #endif
+      // Creases see little of what they would reflect: Lagarde's fit.
+      float open = clamp(pow(facing + openness, exp2(-16.0 * roughness - 1.0)) - 1.0 + openness, 0.0, 1.0);
+      // A bump can lean a reflection into the surface itself, which is dark.
+      open *= smoothstep(-0.25, 0.1, dot(mirrored, flatNormal));
+      return (seen * reflectedShare(reflectance, roughness, facing) + highlights(normal, dir, reflectance, roughness)) * open;
+    }
   #endif
 `;
 
@@ -370,55 +397,45 @@ const FRAGMENT_BODY = /* glsl */ `
     vec3 shine;
     #ifdef CLOSE_UP
       #ifdef STANDING_WATER
-        // Water lies level, whatever the mesh under it does between its corners.
-        float standing = 1.0 - smoothstep(0.03, 0.14, surface.g);
-        normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), standing));
-        roughness = mix(roughness, 0.012, standing);
+        // How much of this spot is under water. The two are lit apart and then
+        // mixed, so that the water's edge is as soft as the texture has it.
+        float standing = clamp((0.17 - surface.g) / 0.158, 0.0, 1.0);
+        roughness = max(roughness, 0.17);
       #endif
-      vec3 bump = bumped(normal, roughness);
+      vec3 bump = bumped(normal, surface.g);
       float evenness = length(bump);
       vec3 flatNormal = normal;
       normal = bump / evenness;
       float scatter = max(1.0 - evenness - 0.01, 0.0) / evenness;
       #ifdef GRAIN
         vec3 specks = grain(flatNormal);
-        normal = normalize(normal + (specks.x * vec3(flatNormal.z, 0.0, -flatNormal.x) + specks.y * vec3(0.0, 1.0, 0.0)) * 0.3);
+        normal = normalize(normal + (specks.x * vec3(flatNormal.z, 0.0, -flatNormal.x) + specks.y * vec3(0.0, 1.0, 0.0)) * 0.18);
         roughness = clamp(roughness + specks.z * 0.25, 0.04, 1.0);
         outgoingLight *= 1.0 + specks.z * 0.55;
       #endif
       #ifdef STANDING_WATER
-        // Seen at a slant, a stone's grain is finer than a pixel along the view
-        // but not across it, where it would glitter. A film of water evens it.
+        // Seen at a slant, a stone's shape is finer than a pixel along the view
+        // but not across it, where it would glitter.
         float slant = 1.0 - smoothstep(0.1, 0.7, facing);
-        normal = normalize(mix(normal, flatNormal, (0.35 + 0.35 * slant) * (1.0 - standing)));
+        normal = normalize(mix(normal, flatNormal, 0.45 * slant));
         // Its bumps then scatter evenly: how much the image averages them is too
-        // coarse a measure on stone this smooth, and draws patches on it.
-        scatter = 0.009 * pow(1.0 - standing, 4.0);
+        // coarse a measure on stone this smooth, and draws patches on it. The
+        // film on it thickens toward the water, and evens them out.
+        scatter = mix(0.005, 0.009, smoothstep(0.17, 0.34, surface.g));
       #endif
       roughness = min(pow(pow(roughness, 4.0) + scatter, 0.25), 1.0);
-      #ifdef STANDING_WATER
-        vec2 ring = rings(vWorld.xz) * standing * 0.05 / (1.0 + 0.12 * distance * distance);
-        normal = normalize(normal + vec3(ring.x, 0.0, ring.y));
-      #endif
-      facing = clamp(-dot(normal, dir), 0.02, 1.0);
-      vec3 mirrored = reflect(dir, normal);
-      vec3 seen = relit(probeLight(mirrored, roughness));
-      #ifdef GROUND_MIRROR
-        seen = mix(seen, mirrorLight(mirrored, roughness, facing), smoothstep(0.6, 0.86, normal.y));
-      #endif
       #ifdef TINTED
         reflectance = texture2D(tintMap, vMapUv).rgb;
       #endif
-      // Creases see little of what they would reflect: Lagarde's fit, from how
-      // open to its surroundings the pipeline found each spot.
-      float open = clamp(pow(facing + surface.r, exp2(-16.0 * roughness - 1.0)) - 1.0 + surface.r, 0.0, 1.0);
-      // A bump can lean a reflection into the surface itself, which is dark.
-      open *= smoothstep(-0.25, 0.1, dot(mirrored, flatNormal));
+      shine = shineOf(normal, flatNormal, dir, reflectance, roughness, surface.r);
       #ifdef STANDING_WATER
-        // Where water climbs a stone it curves, and mirrors the dark beside it.
-        open *= 1.0 - 3.2 * standing * (1.0 - standing);
+        if (standing > 0.0) {
+          vec2 ring = rings(vWorld.xz) * 0.05 / (1.0 + 0.12 * distance * distance);
+          // Water lies level, whatever the mesh under it does between its corners.
+          vec3 level = normalize(vec3(ring.x, 1.0, ring.y));
+          shine = mix(shine, shineOf(level, vec3(0.0, 1.0, 0.0), dir, reflectance, 0.012, surface.r), standing);
+        }
       #endif
-      shine = (seen * reflectedShare(reflectance, roughness, facing) + highlights(normal, dir, reflectance, roughness)) * open;
     #else
       vec3 reflected;
       #ifdef GROUND_MIRROR
@@ -449,8 +466,10 @@ const FRAGMENT_BODY = /* glsl */ `
       shine = reflected * reflectedShare(reflectance, roughness, facing);
     #endif
     // The baked light already has its film look, which eases bright light toward
-    // white. This does the same for the shine, so a mirrored sign keeps its color.
-    outgoingLight += shine / (1.0 + max(max(shine.r, shine.g), shine.b));
+    // white. This does the same for the shine, so a mirrored sign keeps its color,
+    // but lets a mirrored lamp run bright enough to bloom.
+    float peak = max(max(shine.r, shine.g), shine.b);
+    outgoingLight += shine * (1.0 + peak / 12.0) / (1.0 + peak);
 
     // Fade toward the sky in the view's direction, so the haze is orange low
     // down and dark overhead, as the sky is. Mixed in sRGB, as panorama.py
