@@ -100,6 +100,8 @@ function lampsOn(name: string): readonly Lamp[] {
 const PROBE_FROM = new THREE.Vector3().fromArray(art.environments.probe.from);
 /** The plaza between its walls, from the near end to the viaduct, up to the rooftops. */
 const PLAZA_ROOM = new THREE.Box3(new THREE.Vector3(-11, 0, -38), new THREE.Vector3(11, 16, 9));
+/** The canal between the quay and the wharf across it, up to its rooftops, from the water's level. */
+const CANAL_ROOM = new THREE.Box3(new THREE.Vector3(-90, -0.75, -62), new THREE.Vector3(90, 40, PLAZA_END));
 /** The crank's hub, the center of its dial: CRANK in art/noir-street/gumball_machine.py. */
 const CRANK_HUB = new THREE.Vector3(0, 1.24, 0.44);
 
@@ -499,6 +501,7 @@ export class NoirStreet {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.settings.pixelRatio));
     scene.environment = this.environment.texture;
     const probe: Probe = { map: textures.probe, from: PROBE_FROM, room: PLAZA_ROOM };
+    const canal: Probe = { ...probe, room: CANAL_ROOM };
     const corner: Probe = { map: textures.surroundings, from: CORNER_FROM, room: PLAZA_ROOM };
     const ground: THREE.Object3D[] = [];
     this.root.traverse((node) => {
@@ -523,16 +526,17 @@ export class NoirStreet {
       const name = material instanceof THREE.Material ? material.name : '';
       if (name.startsWith('Baked_') && material instanceof THREE.MeshStandardMaterial) {
         const wet = GROUND.has(name);
+        const water = name === 'Baked_Canal';
         node.material = bakedSurface(material, {
           sky: textures.sky,
           // The backdrop was faded by the same haze when it was rendered, so the two meet.
           fog: art.backdrop.fog,
-          probe: CORNER.has(name) ? corner : probe,
+          probe: water ? canal : CORNER.has(name) ? corner : probe,
           ground: wet ? this.mirror : null,
           close: CLOSE.has(name)
             ? { lamps: lampsOn(name), time: this.time, water: wet, grain: wet || FINEST.has(name) ? null : grain }
             : null,
-          waves: name === 'Baked_Canal' ? this.time : null,
+          waves: water ? this.time : null,
         });
         const tint = material instanceof THREE.MeshPhysicalMaterial ? material.specularColorMap : null;
         this.images.push(...[material.roughnessMap, material.normalMap, tint].filter((map) => map !== null));

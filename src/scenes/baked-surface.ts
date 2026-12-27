@@ -304,7 +304,12 @@ const FRAGMENT_HEAD = /* glsl */ `
       light += found * weight;
       total += weight;
     }
-    return light / total;
+    light /= total;
+    #ifdef WAVES
+      // The mirror shows nothing below the ground, where water sees its own dark walls.
+      light *= smoothstep(-0.3, 0.1, lands.y);
+    #endif
+    return light;
   }
 
   // The share of light a surface reflects, by angle and roughness: Karis's fit
@@ -437,7 +442,10 @@ const FRAGMENT_BODY = /* glsl */ `
           vec2 ring = rings(vWorld.xz) * 0.05 / (1.0 + 0.12 * distance * distance);
           // Water lies level, whatever the mesh under it does between its corners.
           vec3 level = normalize(vec3(ring.x, 1.0, ring.y));
-          shine = mix(shine, shineOf(level, vec3(0.0, 1.0, 0.0), dir, reflectance, 0.012, surface.r), standing);
+          // Rings too far off to see still break up what it mirrors, so a lamp
+          // in a distant puddle is a soft streak rather than a cut-out.
+          float ruffled = mix(0.012, 0.16, smoothstep(3.0, 9.0, distance));
+          shine = mix(shine, shineOf(level, vec3(0.0, 1.0, 0.0), dir, reflectance, ruffled, surface.r), standing);
         }
       #endif
     #else
