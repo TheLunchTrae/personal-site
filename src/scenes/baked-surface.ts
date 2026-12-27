@@ -371,8 +371,10 @@ const FRAGMENT_HEAD = /* glsl */ `
       float fall = 1.0 - u * u;
       float offset = 0.4 * u / fall * tall;
       float gap = 0.4 * (1.0 + u * u) / (fall * fall) / 6.0 * tall;
-      float level = log2(1.0 + even * size.y * max(gap, tall * max(facing, 0.125)));
-      float aside = (fract(float(i) * 0.618 + 0.3) - 0.5) * 2.5 / size.x * (1.0 - even);
+      float wide = even * size.y * max(gap, tall * max(facing, 0.125));
+      float level = log2(1.0 + wide);
+      // Texels are square, so side by side they would keep a sign's upright edges.
+      float aside = (fract(float(i) * 0.618 + 0.3) - 0.5) * (2.5 * (1.0 - even) + 1.4 * wide) / size.x;
       vec3 found = relit(textureLod(mirrorMap, at + vec2(aside, offset), level).rgb);
       float weight = mix(1.0 / (1.0 + max(max(found.r, found.g), found.b)), 1.0, even);
       light += found * weight;
