@@ -136,7 +136,7 @@ def make_materials():
 
 
 # ----------------------------------------------------------------------- walls
-SHARES = {"front": 1.5, "gold": 2.0, "letter": 2.0, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "timber": 0.6, "iron": 0.55}
+SHARES = {"front": 1.5, "gold": 4.5, "letter": 4.5, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "timber": 0.6, "iron": 0.55}
 
 
 class Wall:
@@ -159,7 +159,8 @@ class Wall:
             _uv(bm)
             if material == "masonry":
                 bm.loops.layers.uv.new("Wall")
-                bm.faces.layers.float.new("paint")
+                for name in ("paint", "texels"):
+                    bm.faces.layers.float.new(name)
             if material.startswith("canvas"):
                 bm.loops.layers.uv.new("Stripes")
             if material == "inside":
@@ -223,10 +224,10 @@ class Wall:
         first = len(bm.faces)
         bm.from_mesh(word.data)
         bpy.data.objects.remove(word)
-        layer, painted = bm.loops.layers.uv["Wall"], bm.faces.layers.float["paint"]
+        layer, painted, texels = bm.loops.layers.uv["Wall"], bm.faces.layers.float["paint"], bm.faces.layers.float["texels"]
         bm.faces.ensure_lookup_table()
         for face in bm.faces[first:]:
-            face[painted] = 1.0
+            face[painted], face[texels] = 1.0, 2.0
             for corner in face.loops:
                 corner[layer].uv = (corner.vert.co.x, corner.vert.co.z)
 

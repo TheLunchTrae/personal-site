@@ -230,5 +230,7 @@ def barge(text_mesh, lampglass):
     name.data.materials.clear()
     name.data.materials.append(mats["letters"])
     S.unfold(name)
+    texels = name.data.attributes.new("texels", "FLOAT", "FACE")
+    texels.data.foreach_set("value", [4.0] * len(texels.data))
     name["bake"], name["laid_out"] = "Bank", "rectangles"
     return [*parts, name]
