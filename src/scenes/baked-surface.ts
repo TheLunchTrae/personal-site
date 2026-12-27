@@ -29,6 +29,8 @@ export interface Lamp {
   color: THREE.Color;
   /** How wide it is, in meters; wide lamps make soft highlights. */
   size: number;
+  /** Which way it shines, as a unit vector, or zero for a lamp that shines every way. */
+  aim: THREE.Vector3;
 }
 
 /**
@@ -202,6 +204,7 @@ const FRAGMENT_HEAD = /* glsl */ `
     uniform vec3 lampAt[CLOSE_UP];
     uniform vec3 lampColor[CLOSE_UP];
     uniform float lampSize[CLOSE_UP];
+    uniform vec3 lampAim[CLOSE_UP];
     uniform sampler2D tintMap;
   #endif
   #ifdef GRAIN
@@ -335,7 +338,8 @@ const FRAGMENT_HEAD = /* glsl */ `
         float k = a * 0.5;
         float seen = 0.25 / ((facing * (1.0 - k) + k) * (lit * (1.0 - k) + k));
         vec3 share = reflectance + (1.0 - reflectance) * pow(1.0 - max(dot(to, between), 0.0), 5.0);
-        light += lampColor[i] * share * (spread * seen * lit / (reach * reach));
+        float beam = mix(1.0, smoothstep(0.1, 0.9, -dot(to, lampAim[i])), dot(lampAim[i], lampAim[i]));
+        light += lampColor[i] * share * (beam * spread * seen * lit / (reach * reach));
       }
       return light;
     }
@@ -682,6 +686,7 @@ export function bakedSurface(
       lampAt: { value: close?.lamps.map((lamp) => lamp.at) },
       lampColor: { value: close?.lamps.map((lamp) => lamp.color) },
       lampSize: { value: close?.lamps.map((lamp) => lamp.size) },
+      lampAim: { value: close?.lamps.map((lamp) => lamp.aim) },
       time: close?.time ?? waves ?? { value: 0 },
       tintMap: { value: tint },
       grainMap: { value: close?.grain ?? null },

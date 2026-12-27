@@ -30,9 +30,6 @@ const LANTERNS = [
   [7.2, 4.55, -24, 1.35],
   [-2.6, 4.55, -35.5, 1.35],
 ] as const;
-/** The truck's headlamps, from the Blender scene, and which way they shine. */
-const HEADLAMPS = [new THREE.Vector3(4.29, 1.25, -2.5), new THREE.Vector3(3.19, 1.25, -3.08)];
-const HEADLAMPS_AIM = new THREE.Vector3(-0.459, -0.208, 0.864);
 /** The baked meshes that lie on the ground and mirror the scene. */
 const GROUND: ReadonlySet<string> = new Set(['Baked_Corner', 'Baked_GroundNear', 'Baked_GroundFar', 'Baked_Canal']);
 /** The machine's corner, whose panorama was taken there. */
@@ -57,7 +54,12 @@ const PLAZA_END = -38;
 const CORNER_FROM = new THREE.Vector3().fromArray(art.environments.environment.from);
 
 function lamp(at: [number, number, number], color: string, power: number, size: number): Lamp {
-  return { at: new THREE.Vector3(...at), color: new THREE.Color(color).multiplyScalar(power), size };
+  return {
+    at: new THREE.Vector3(...at),
+    color: new THREE.Color(color).multiplyScalar(power),
+    size,
+    aim: new THREE.Vector3(),
+  };
 }
 
 /** The shop window's light from behind the menu's camera, which nothing in the scene shows. */
@@ -74,10 +76,22 @@ const CORNER_LAMPS: readonly Lamp[] = [
   lamp([8.4, 4.6, -10.4], '#3fd8c8', 60, 0.9),
 ];
 
-/** The lamps whose highlights show on a mesh. The wet ground mirrors all but the window. */
+/** The truck's headlamps, from the Blender scene. */
+const HEADLAMPS: readonly Lamp[] = (
+  [
+    [4.29, 1.25, -2.5],
+    [3.19, 1.25, -3.08],
+  ] as const
+).map(([x, y, z]) => ({ ...lamp([x, y, z], '#ffcf94', 26, 0.16), aim: new THREE.Vector3(-0.459, -0.208, 0.864) }));
+
+/**
+ * The lamps whose highlights show on a mesh. The wet ground mirrors the street
+ * lamps instead, but the headlamps hang so low that the mirror's blur can't
+ * stretch them as far down the road as stone does.
+ */
 function lampsOn(name: string): readonly Lamp[] {
   if (GROUND.has(name)) {
-    return [WINDOW];
+    return [WINDOW, ...HEADLAMPS];
   }
   return CORNER.has(name) ? CORNER_LAMPS : STREET_LAMPS;
 }
@@ -713,7 +727,7 @@ export class NoirStreet {
       const age = (time * 0.18 + i / this.steam.length) % 1;
       puff.position.set(MANHOLE.x + Math.sin(i * 2.1 + age * 2) * 0.2, 0.1 + age * 2.6, MANHOLE.z + age * 0.5);
       puff.scale.setScalar(0.6 + age * 2.2);
-      puff.material.opacity = Math.sin(age * Math.PI) * 0.3;
+      puff.material.opacity = Math.sin(age * Math.PI) * 0.22;
     }
     if (!reducedMotion && this.chosen !== null) {
       // The chosen sign hums a little.
@@ -817,11 +831,11 @@ export class NoirStreet {
     }
     // The headlamps' beams, from each lamp to about where they meet the ground.
     const reach = 6;
-    for (const at of HEADLAMPS) {
+    for (const { at, aim } of HEADLAMPS) {
       const beam = new THREE.Mesh(geometry, material);
       beam.scale.set(1.25, reach, 1.25);
-      beam.position.copy(at).addScaledVector(HEADLAMPS_AIM, reach / 2);
-      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), HEADLAMPS_AIM);
+      beam.position.copy(at).addScaledVector(aim, reach / 2);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), aim);
       beam.renderOrder = 2;
       this.root.add(beam);
     }
@@ -850,7 +864,7 @@ export class NoirStreet {
     const texture = puffTexture();
     for (let i = 0; i < this.settings.steam; i++) {
       const puff = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: texture, color: '#a8957f', transparent: true, depthWrite: false, opacity: 0 }),
+        new THREE.SpriteMaterial({ map: texture, color: '#94714c', transparent: true, depthWrite: false, opacity: 0 }),
       );
       puff.renderOrder = 2;
       this.steam.push(puff);
