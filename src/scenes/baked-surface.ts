@@ -471,9 +471,10 @@ const FRAGMENT_BODY = /* glsl */ `
     #endif
     // The baked light already has its film look, which eases bright light toward
     // white. This does the same for the shine, so a mirrored sign keeps its color,
-    // but lets a mirrored lamp run bright enough to bloom.
-    float peak = max(max(shine.r, shine.g), shine.b);
-    outgoingLight += shine * (1.0 + peak / 12.0) / (1.0 + peak);
+    // but lets a mirrored lamp run bright enough to bloom, though less than the lamp.
+    float peak = max(max(max(shine.r, shine.g), shine.b), 1e-4);
+    float bright = min(peak, 6.0);
+    outgoingLight += shine * bright / peak * (1.0 + bright / 12.0) / (1.0 + bright);
 
     // Fade toward the sky in the view's direction, so the haze is orange low
     // down and dark overhead, as the sky is. Mixed in sRGB, as panorama.py
