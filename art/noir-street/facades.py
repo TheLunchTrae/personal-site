@@ -122,8 +122,8 @@ def make_materials():
         "front_blue": coat("FrontBlue", "#22384a", "#0a1016", coat_rough=0.22),
         "front_black": coat("FrontBlack", "#24201d", "#0b0a09", coat_rough=0.2),
         "front_cream": coat("FrontCream", "#a39271", "#3d3022", coat_rough=0.24),
-        "gold": M.worn("SignGold", "#b98a3c", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.12, tarnish="#33240f", tarnish_amount=0.7, coat_metal=0.6, rust=0.0, size=1.5, rays=4),
-        "letter": coat("SignCream", "#d8c9a2", "#6a5636", chips=0.1),
+        "gold": M.worn("SignGold", "#b98a3c", "#d8ac5c", coat_rough=0.3, metal_rough=0.2, chips=0.05, tarnish="#5a4220", tarnish_amount=0.4, coat_metal=0.6, rust=0.0, size=1.5, rays=4),
+        "letter": coat("SignCream", "#d8c9a2", "#8a7650", chips=0.03, tarnish_amount=0.4),
         "iron": M.worn("StreetIron", "#26221f", "#5d5148", coat_rough=0.42, metal_rough=0.5, chips=0.34, tarnish="#0f0c0b", tarnish_amount=0.7, rust=1.0, size=2.2, rays=4),
         "timber": coat("TankTimber", "#5a4630", "#1f1710", coat_rough=0.6, chips=0.05),
         "zinc": M.worn("Zinc", "#6f706c", "#8b8a84", coat_rough=0.4, metal_rough=0.42, chips=0.2, tarnish="#2a2826", tarnish_amount=0.85, rust=0.6, size=3.0, foot=0.8, rays=4),
@@ -313,6 +313,48 @@ def room(w, x0, x1, z0, z1, y0, deep, tint, glow, lamp, floor=False):
     w.paint(first, "#a08c6a", glow, lamp)
 
 
+def dress(w, x, side, y0, deep, paper, glow, lamp):
+    """What a shop's side wall wears, on the wall at x that faces along `side`: striped
+    paper between a panelled dado and a pale frieze, and framed notices."""
+    bm, rnd = w.part("inside"), w.rnd
+
+    def patch(tint, a, b, low, high, out, bright=1.0):
+        """A board that stands `out` from the wall, from a to b into the room."""
+        first = len(bm.faces)
+        face, wall = x + side * out, x
+        near, far = y0 + a, y0 + b
+        for corners in (
+            ((face, near, low), (face, far, low), (face, far, high), (face, near, high)),
+            ((wall, near, low), (face, near, low), (face, near, high), (wall, near, high)),
+            ((wall, near, high), (face, near, high), (face, far, high), (wall, far, high)),
+        ):
+            quad(bm, corners if side > 0 else corners[::-1])
+        w.paint(first, tint, glow * bright, lamp)
+
+    stripe = 0.11
+    for k in range(int(deep / stripe / 2)):
+        patch(paper, (2 * k + 1) * stripe, (2 * k + 2) * stripe, 1.08, 2.46, 0.002, 0.72)
+    patch("#4e3120", 0, deep, 0.02, 1.02, 0.012)
+    for k in range(5):
+        a = (k + 0.12) * deep / 5
+        patch("#64422a", a, a + 0.76 * deep / 5, 0.24, 0.9, 0.024)
+    patch("#3a2417", 0, deep, 0.02, 0.15, 0.03)
+    patch("#3a2417", 0, deep, 1.02, 1.08, 0.04)
+    patch("#b3a27c", 0, deep, 2.5, 3.1, 0.006)
+    patch("#4e3120", 0, deep, 2.45, 2.51, 0.03)
+    at = rnd.uniform(0.3, 0.5)
+    while at < deep - 0.7:
+        wide, tall = rnd.uniform(0.34, 0.56), rnd.uniform(0.42, 0.66)
+        low = 1.78 - tall / 2 + rnd.uniform(-0.06, 0.06)
+        ink = rnd.choice(INKS)
+        patch("#2a1a10", at, at + wide, low, low + tall, 0.03)
+        patch(rnd.choice(PAPERS), at + 0.03, at + wide - 0.03, low + 0.03, low + tall - 0.03, 0.033)
+        patch(ink, at + 0.07, at + wide - 0.07, low + tall * 0.68, low + tall * 0.86, 0.035)
+        for k in range(3):
+            patch(ink, at + 0.08, at + wide - 0.08 - 0.05 * k, low + tall * (0.5 - 0.13 * k), low + tall * (0.545 - 0.13 * k), 0.035)
+        at += wide + rnd.uniform(0.25, 0.6)
+
+
 def pendant(w, x, y, z, drop, glow, lamp):
     """A lamp on a cord: a shade, dark outside and bright within, over a bulb."""
     bm = w.part("inside")
@@ -357,8 +399,10 @@ def figure(w, x, y, floor, tall, glow, lamp, hat=True):
     shirt = rnd.choice(("#8d8268", "#59483a", "#46505a", "#7a4334"))
     colored("#2c231e", lambda: shapes.lathe(bm, [(0.13, 0.0), (0.15, 0.5), (0.185, 0.85), (0.17, 1.02)], slim, 12))
     colored(shirt, lambda: shapes.lathe(bm, [(0.17, 1.0), (0.185, 1.15), (0.2, 1.3), (0.195, 1.39), (0.15, 1.45), (0.075, 1.49), (0.055, 1.5)], slim, 14))
-    # An apron's strings.
-    colored("#b3a487", lambda: shapes.lathe(bm, [(0.181, 1.03), (0.188, 1.035), (0.191, 1.06), (0.186, 1.065)], slim, 14))
+    # A waistcoat, a collar over it, and an apron's strings.
+    colored(rnd.choice(("#241d1c", "#33281f", "#232a30", "#3d1f18")), lambda: shapes.lathe(bm, [(0.178, 0.98), (0.194, 1.15), (0.209, 1.3), (0.203, 1.392), (0.155, 1.455), (0.082, 1.492)], slim, 14))
+    colored("#c9bfa6", lambda: shapes.lathe(bm, [(0.072, 1.478), (0.07, 1.525), (0.056, 1.53)], slim, 12))
+    colored("#b3a487", lambda: shapes.lathe(bm, [(0.186, 1.03), (0.194, 1.035), (0.197, 1.06), (0.19, 1.065)], slim, 14))
     for side in (-1, 1):
         reach = rnd.uniform(0.0, 0.1)
         arm = [at @ Vector((side * px, py, pz)) for px, py, pz in ((0.165, 0.0, 1.405), (0.225, -0.01, 1.33), (0.25, 0.0, 1.17), (0.215, -0.13 - reach, 1.06 + reach))]
@@ -796,7 +840,10 @@ def interior(w, x0, x1, shop, lamp, at):
     """The shop itself: shelves of stock along its back wall, a counter, and its lamps."""
     glow, rnd = shop.glow, w.rnd
     deep = 3.0
-    room(w, x0 - 0.1, x1 + 0.1, 0.02, HEAD + 0.12, 0.12, deep, rnd.choice(WALLPAPERS), glow, at, floor=True)
+    paper = rnd.choice(WALLPAPERS)
+    room(w, x0 - 0.1, x1 + 0.1, 0.02, HEAD + 0.12, 0.12, deep, paper, glow, at, floor=True)
+    for side in (-1, 1):
+        dress(w, x0 - 0.1 if side < 0 else x1 + 0.1, -side, 0.12, deep, paper, glow, at)
     bm = w.part("inside")
     back = 0.12 + deep
     for z in (0.95, 1.38, 1.8, 2.2):
@@ -848,8 +895,12 @@ def sign_lamp(w, x, z, power=14, root=0.29):
     neck = [(x, -root - 0.42 * math.sin(t * math.pi * 0.62), z + 0.02 + 0.2 * math.sin(t * math.pi)) for t in (k / 9 for k in range(10))]
     shapes.tube(bm, neck, 0.011, 7)
     tip = Matrix.Translation(neck[-1]) @ Matrix.Rotation(-0.75, 4, "X")
-    shapes.lathe(bm, [(0.0, 0.03), (0.03, 0.025), (0.035, -0.01), (0.1, -0.075), (0.105, -0.075), (0.105, -0.082), (0.09, -0.07), (0.02, -0.02)], tip, 16)
+    shapes.lathe(bm, [(0.0, 0.03), (0.03, 0.025), (0.035, -0.01), (0.1, -0.075), (0.105, -0.075), (0.105, -0.082), (0.1, -0.08)], tip, 16)
+    # White enamel lines the shade, and the bulb lights it.
     inner = w.part("inside")
+    first = len(inner.faces)
+    shapes.lathe(inner, [(0.1, -0.08), (0.085, -0.062), (0.05, -0.034), (0.02, -0.02)], tip, 16)
+    w.paint(first, "#ffd9a0", 2.6, w.lamp_at(x, 0, z), 1.0)
     first = len(inner.faces)
     shapes.lathe(inner, [(0.0, -0.085), (0.026, -0.075), (0.032, -0.05), (0.02, -0.025)], tip, 10)
     w.paint(first, "#ffe0a8", 9.0, w.lamp_at(x, 0, z), 1.0)

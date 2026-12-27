@@ -244,7 +244,7 @@ def inside():
     bsdf = t.principled(**{"Base Color": tone, "Roughness": 0.6, "Emission Strength": light})
     warm = t.node("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY", inputs={0: 1.0})
     t.set(warm, 6, tone)
-    t.set(warm, 7, rgba("#ffb266"))
+    t.set(warm, 7, rgba("#ffc48a"))
     t.set(bsdf, "Emission Color", warm.outputs[2])
     plain = t.principled(**{"Base Color": tint, "Roughness": 1.0, "Specular IOR Level": 0.0, "Emission Strength": t.mul(glow, t.mix_float(own, 0.35, 0.6))})
     t.set(plain, "Emission Color", tint)
