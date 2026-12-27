@@ -153,8 +153,8 @@ def masonry():
     height = t.mix_float(coat, height, t.add(0.017, t.sub(t.mul(t.add(middle, t.mul(fine, 0.35)), 0.004), t.mul(crack, 0.004))))
 
     # Advertisements painted on the wall long ago, worn to the brick.
-    paint = t.mul(_attribute(t, "paint"), t.mul(brick, _step(t, t.add(t.mul(middle, 0.6), t.mul(each[2], 0.4)), 0.66, 0.4)))
-    tone = t.mix_color(t.mul(paint, 0.62), tone, rgba("#b5a684"))
+    paint = t.mul(_attribute(t, "paint"), t.mul(brick, _step(t, t.add(t.mul(middle, 0.6), t.mul(each[2], 0.4)), 0.72, 0.5)))
+    tone = t.mix_color(t.mul(paint, 0.85), tone, rgba("#c9bb9a"))
 
     # A century of soot, washed off where the rain reaches and streaked where a ledge sheds it.
     shelter = _shelter(t, 0.7)

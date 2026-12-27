@@ -102,7 +102,9 @@ def _cabin(yard):
     for k in range(4):
         at = Matrix.Translation(middle + Vector((long * ((k + 0.5) / 4 - 0.5), -half - 0.002, 0.1))) @ shapes.FRONT
         shapes.lathe(yard("brass", 60), [(0.165, 0.0), (0.225, 0.0), (0.225, 0.02), (0.205, 0.035), (0.175, 0.03), (0.165, 0.006)], at, 20)
-        shapes.lathe(yard("glow", 60), [(0.0, 0.006), (0.166, 0.006)], at, 20)
+        shapes.lathe(yard("port", 60), [(0.0, 0.006), (0.166, 0.006)], at, 20)
+        if k % 3:  # a curtain drawn halfway
+            shapes.block(yard("red"), at @ Vector((0.075, 0, 0.012)), (0.13, 0.006, 0.26), 0.003, segments=1)
     top = middle + Vector((0, 0, tall / 2 + 0.06))
     pipe = Matrix.Translation(top + Vector((-long * 0.28, 0.5, 0)))
     shapes.lathe(yard("iron", 60), [(0.13, 0.0), (0.1, 0.04), (0.075, 0.06), (0.075, 0.8), (0.09, 0.82), (0.085, 0.86), (0.17, 0.9), (0.03, 1.02), (0.0, 1.03)], pipe, 14)
@@ -194,6 +196,7 @@ def barge(text_mesh, lampglass):
         "rubber": M.grimy("BargeRubber", "#191715", 0.6, scale=6.0),
         "coat": M.simple("BargeCoat", "#14110f", 0.8),
         "glow": M.simple("BargeGlow", "#ffe0a8", 0.4, 0.0, "#ffb860", 3.2),
+        "port": M.simple("BargePort", "#c08a4c", 0.5, 0.0, "#ff9f4e", 1.1),
         "cabin": M.simple("BargeCabin", "#c08a4c", 0.7, 0.0, "#ff9a44", 0.4),
         "letters": I.paint("BargeLetters", "#d8c9a2", size=0.4, worn=0.3, rust=0.3, dirt=0.4, rough=0.3),
     }

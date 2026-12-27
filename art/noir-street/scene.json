@@ -12,8 +12,8 @@
     "Right": 1,
     "Far": 1,
     "Back": 0.5,
-    "Bank": 0.5,
-    "Canal": 0.5,
+    "Bank": 1,
+    "Canal": 0.25,
     "Worm": 0.5
   },
   "bumps": ["Corner", "Machine", "Crank", "Pillar", "GroundNear", "GroundFar", "Props", "Left", "Right", "Far", "Back"],
