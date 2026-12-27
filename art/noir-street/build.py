@@ -159,13 +159,14 @@ def set_seed(obj, value):
         attr.data[i].value = value
 
 
-def text_mesh(text, font, size, extrude=0.0, bevel=0.0, fill=True, align="CENTER", fine=True):
+def text_mesh(text, font, size, extrude=0.0, bevel=0.0, fill=True, align="CENTER", fine=True, spacing=1.0):
     """Lettering as a mesh lying in the XZ plane, facing -Y, centered on the origin."""
     fnt = bpy.data.fonts.load(os.path.join(FONTS, "Pacifico.ttf" if font == "Pacifico" else "Teko-SemiBold.ttf"), check_existing=True)
     cu = bpy.data.curves.new(f"Text_{text}", "FONT")
     cu.body = text
     cu.font = fnt
     cu.size = size
+    cu.space_character = spacing
     cu.align_x = align
     cu.align_y = "CENTER"
     cu.extrude = extrude

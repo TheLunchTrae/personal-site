@@ -381,9 +381,32 @@ def road(p, x, y):
     return Look(seen, tone, rough), s.stone
 
 
+def gum(p, look):
+    """Wads of gum trodden flat, thickest where people wait by a door."""
+    rng = np.random.default_rng(1951)
+    for _ in range(420):
+        side, reach = rng.choice((-1, 1)), rng.uniform(0.25, 2.1)
+        at = side * (CURB + reach), rng.uniform(NEAR, FAR)
+        wide = rng.uniform(0.009, 0.019) * rng.uniform(0.9, 1.35)
+        columns, rows = (np.flatnonzero(np.abs(line - middle) < 0.04) for line, middle in ((p.x, at[0]), (p.up, at[1])))
+        if not len(columns) or not len(rows):
+            continue
+        spot = np.ix_(rows, columns)
+        dx, dy = p.x[columns][None, :] - at[0], p.up[rows][:, None] - at[1]
+        round_, lobes = np.arctan2(dy, dx), rng.uniform(0, math.tau, 2)
+        ragged = wide * (1 + 0.16 * np.sin(2 * round_ + lobes[0]) + 0.1 * np.sin(5 * round_ + lobes[1]))
+        inside = S.smoothstep(0.004, -0.003, np.hypot(dx, dy) - ragged)
+        # Fresh wads are pale; most are years old and black.
+        shade = color("#6d6258") if rng.random() < 0.2 else color("#17130f")
+        look.tone[spot] = mix(look.tone[spot], shade, inside * rng.uniform(0.45, 0.85))
+        look.rough[spot] = look.rough[spot] * (1 - inside) + 0.42 * inside
+        look.height[spot] += inside * 0.0012
+
+
 def walks(p, x, y):
     """The sidewalks: flags of poured concrete behind a curb of long granite blocks,
-    settled, cracked, and spotted with old gum. `height` stands out from the profile."""
+    settled, cracked, and spotted with old gum, with rain lying in their dips.
+    `height` stands out from the profile."""
     side = np.where(x > 0, 1, 0)
     out = np.abs(p.across)[None, :] - np.interp(CURB, np.sort(np.abs(p.x)), np.sort(np.abs(p.across)))
     out = np.broadcast_to(out, x.shape)
@@ -397,9 +420,11 @@ def walks(p, x, y):
     blocks = np.cumsum(rng.uniform(0.9, 1.7, (2, 60)), axis=1) + NEAR - 2
     flag = np.zeros(x.shape, dtype=int)
     along = np.zeros(x.shape, dtype=np.float32)
+    run = np.zeros(x.shape, dtype=np.float32)
     for k in range(4):
         mine = side * 2 + row == k
         at = np.searchsorted(ends[k], y[mine])
+        run[mine] = y[mine] - (ends[k][at] + ends[k][at - 1]) / 2
         flag[mine] = k * 60 + at
         along[mine] = np.minimum(ends[k][at] - y[mine], y[mine] - ends[k][at - 1])
     away = np.minimum(np.abs(behind), np.abs(behind - 0.92))
@@ -411,9 +436,11 @@ def walks(p, x, y):
     aggregate = p.noise(0.011, 1, 114)
     worn = S.smoothstep(-0.1, 0.5, p.noise(1.3, 3, 115))
     height += aggregate * 0.0007 * worn
-    # Cracks run through a third of the flags, and corners have broken off and sunk.
-    line = np.abs(p.noise(0.9, 4, 116)) * 0.5
-    crack = np.where(slabs.each(117) < 0.36, S.smoothstep(0.011, 0.002, line), 0)
+    # A crack runs right across a third of the flags, and corners have broken off and sunk.
+    turn = slabs.each(116, 0.0, math.pi)
+    line = np.cos(turn) * (behind - np.where(row == 1, 1.5, 0.46)) + np.sin(turn) * run + slabs.each(138, -0.2, 0.2)
+    line = np.abs(line + p.noise(0.4, 3, 139) * 0.09 + p.noise(0.05, 2, 140) * 0.008)
+    crack = np.where(slabs.each(117) < 0.36, S.smoothstep(0.007, 0.001, line - 0.0025 * p.noise(0.2, 2, 141)), 0)
     height -= crack * 0.006
     spall = S.smoothstep(0.34, 0.42, p.noise(0.2, 3, 118) + slabs.each(119, -0.3, 0.12)) * S.smoothstep(0.1, 0.03, edge)
     height -= spall * (0.007 + 0.003 * aggregate)
@@ -421,10 +448,26 @@ def walks(p, x, y):
     tone = mix(tone, tone * 1.3 + 0.01, np.clip(aggregate, 0, 1) * worn * 0.5)
     tone = mix(tone, color("#241d18"), S.smoothstep(0.0, 0.6, p.noise(0.8, 5, 122)) * 0.55)
     tone = mix(tone, tone * 0.25, np.maximum(crack, S.smoothstep(0.012, 0.0, edge)))
-    gum = np.maximum(p.noise(0.16, 1, 123), p.noise(0.11, 1, 124))
-    tone = mix(tone, color("#14110f"), S.smoothstep(0.74, 0.78, gum) * 0.75)
+    # Sand shows where feet have worn the skin off, and dirt gathers along the wall.
+    grit = p.noise(0.007, 1, 123)
+    tone = tone * (1 + (0.1 + 0.16 * worn) * grit)[..., None]
+    foot = S.smoothstep(0.45, 0.0, WALL - np.abs(x) - 0.12 * p.noise(0.3, 3, 124))
+    tone = mix(tone, color("#15110e"), foot * 0.6)
     film = p.noise(0.6, 4, 125) - 2.0 * np.clip(-tilt * 100, -0.2, 0.3)
-    rough = 0.36 - 0.24 * S.smoothstep(0.0, 0.35, -film) + 0.05 * aggregate + 0.1 * crack
+    rough = 0.38 - 0.16 * S.smoothstep(0.0, 0.35, -film) + 0.05 * aggregate + 0.04 * grit + 0.1 * crack
+    look = Look(height, tone, rough)
+    gum(p, look)
+    # Rain lies in each flag's dips and fills the joints between them. It darkens the
+    # concrete around it, which drinks some up.
+    dip = 0.5 * p.noise(1.1, 3, 126) + 0.22 * p.noise(0.24, 3, 127) + slabs.each(128, -0.16, 0.12) + 0.03 * grit
+    dip += 0.3 * S.smoothstep(0.03, 0.0, edge) * S.smoothstep(-0.1, 0.4, p.noise(0.7, 2, 129))
+    water = S.smoothstep(0.15, 0.2, dip)
+    damp = S.smoothstep(-0.12, 0.15, dip)
+    look.tone = look.tone * (1 - 0.42 * damp)[..., None]
+    look.tone = mix(look.tone, look.tone * 0.42 + color("#0b0908") * 0.3, water)
+    look.rough = look.rough * (1 - damp) + np.minimum(look.rough, 0.24) * damp
+    look.rough = look.rough * (1 - water) + 0.012 * water
+    look.height = look.height * (1 - water) + (tilt - 0.0015) * water
 
     # The curb: tooled granite, its edge knocked about by a century of cartwheels.
     is_curb = behind < 0
@@ -444,7 +487,6 @@ def walks(p, x, y):
     stone = color("#5b5650") * stones.each(135, 0.8, 1.15)[..., None] * (1 + 0.2 * p.noise(0.1, 3, 136) + 0.25 * speck)[..., None]
     stone = mix(stone, color("#1b1613"), S.smoothstep(-0.02, -0.14, out) * 0.75)
     stone = mix(stone, color("#171310"), S.smoothstep(0.014, 0.0, joint) * 0.9)
-    look = Look(height, tone, rough)
     look.cover(Look(granite, stone, 0.3 + 0.1 * speck + 0.12 * p.noise(0.3, 2, 137)), is_curb)
     return look
 

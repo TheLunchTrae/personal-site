@@ -135,7 +135,7 @@ def make_materials():
 
 
 # ----------------------------------------------------------------------- walls
-SHARES = {"front": 1.5, "gold": 1.4, "letter": 1.4, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "timber": 0.6, "iron": 0.55}
+SHARES = {"front": 1.5, "gold": 2.0, "letter": 2.0, "tile": 1.3, "canvas": 1.2, "stone": 0.85, "sash": 0.8, "zinc": 0.6, "timber": 0.6, "iron": 0.55}
 
 
 class Wall:
@@ -671,6 +671,9 @@ def shopfront(w, x0, x1, shop, text_mesh):
     for x, side in ((x0 + 0.14, -1), (x1 - 0.14, 1)):
         pilaster(w, shop.front, x)
         corbel(wood, x, SIGN[1] + 0.02, 0.17, 0.2, 0.52)
+        # Boards behind them keep the lit shop from showing past their edges.
+        panel(wood, x - 0.14, x + 0.145, 0, SIGN[0], 0.004)
+    panel(wood, x0, x1, SIGN[0], SIGN[1] + 0.02, 0.004)
     a, b = x0 + 0.28, x1 - 0.28
     middle = a + 0.72 + (b - a - 1.44) * shop.door
     d0, d1 = middle - DOOR / 2 - 0.1, middle + DOOR / 2 + 0.1
@@ -880,8 +883,9 @@ def signboard(w, x0, x1, shop, text_mesh):
     sweep(wood, ledge, (x0 - 0.05, 0, high), (x1 + 0.05, 0, high))
     # Lead flashing dresses the ledge into the wall.
     sweep(w.part("zinc"), [(0, 0.3), (0.012, 0.295), (0.012, 0.245), (0.285, 0.176), (0.297, 0.16), (0.297, 0.14)], (x0 - 0.06, 0, high), (x1 + 0.06, 0, high), ends=(False, False))
-    size = 0.5 if shop.font == "Teko" else 0.36
-    word = text_mesh(shop.sign, shop.font, size, extrude=0.012, bevel=0.003, fine=False)
+    # Block capitals stand well apart; a script's letters have to join.
+    size, spacing = (0.62, 1.22) if shop.font == "Teko" else (0.52, 1.0)
+    word = text_mesh(shop.sign, shop.font, size, extrude=0.01, bevel=0.003, fine=False, spacing=spacing)
     wide = word.dimensions.x
     fit = min(1.0, (b - a - 0.5) / wide)
     word.data.transform(Matrix.Translation(((a + b) / 2, -0.044, (low + high) / 2)) @ Matrix.Diagonal((fit, 1, min(1, fit * 1.15), 1)) @ word.matrix_world.to_3x3().to_4x4())
