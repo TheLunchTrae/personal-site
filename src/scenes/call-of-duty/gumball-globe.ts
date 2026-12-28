@@ -258,7 +258,7 @@ export class Gumballs {
         .replace(
           '#include <aomap_fragment>',
           `// Light that has bounced off a neighbor carries its color, so shade warms rather than grays.
-          vec3 shaded = pow(vec3(vOpen), 1.0 - 0.45 * vTint);
+          vec3 shaded = pow(vec3(max(vOpen, 0.0)), 1.0 - 0.45 * vTint);
           reflectedLight.indirectDiffuse *= shaded;
           reflectedLight.directDiffuse *= mix(shaded, vec3(1.0), 0.15);
           reflectedLight.indirectSpecular *= vOpen;

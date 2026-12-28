@@ -286,7 +286,8 @@ const HAZE_FRAGMENT = /* glsl */ `
   void main() {
     // Brightest under the lantern and through the cone's middle, fading with distance
     // and as the camera comes up to it, so that walking in or out of one shows no edge.
-    float glow = pow(vHeight, 1.6) * pow(vEdge, 3.0) * exp(-0.035 * vDepth) * smoothstep(0.3, 2.5, vDepth);
+    // Smoothing an edge can carry both a little below zero, where pow has no answer.
+    float glow = pow(max(vHeight, 0.0), 1.6) * pow(max(vEdge, 0.0), 3.0) * exp(-0.035 * vDepth) * smoothstep(0.3, 2.5, vDepth);
     gl_FragColor = vec4(color * glow * opacity, 1.0);
     #include <colorspace_fragment>
   }

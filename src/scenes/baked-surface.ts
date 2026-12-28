@@ -418,7 +418,7 @@ const FRAGMENT_HEAD = /* glsl */ `
         float spread = a * a * RECIPROCAL_PI / (bell * bell);
         float k = a * 0.5;
         float seen = 0.25 / ((facing * (1.0 - k) + k) * (lit * (1.0 - k) + k));
-        vec3 share = reflectance + (1.0 - reflectance) * pow(1.0 - max(dot(to, between), 0.0), 5.0);
+        vec3 share = reflectance + (1.0 - reflectance) * pow(1.0 - clamp(dot(to, between), 0.0, 1.0), 5.0);
         float beam = mix(1.0, smoothstep(0.1, 0.9, -dot(to, lampAim[i])), dot(lampAim[i], lampAim[i]));
         light += lampColor[i] * share * (beam * spread * seen * lit / (reach * reach));
       }
@@ -444,7 +444,8 @@ const FRAGMENT_HEAD = /* glsl */ `
         vec2 out_ = (fract(at) - spot) * cell;
         float away = length(out_);
         float front = age * 0.3 * cell;
-        float wave = sin((away - front) * 210.0) * exp(-pow((away - front) * 65.0, 2.0));
+        float behind = away - front;
+        float wave = sin(behind * 210.0) * exp(-4225.0 * behind * behind);
         tilt += out_ / max(away, 1e-3) * wave * (1.0 - age) * (1.0 - age);
       }
       return tilt;
