@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import art from '../../../art/noir-street/scene.json';
 import { bakedSurface, grainTexture, GroundMirror, type Lamp, type Probe, windowGlass } from '../baked-surface';
+import { PackedTextures } from '../packed-textures';
 import { Bloom } from './bloom';
 import { glassShells } from './gumball-globe';
 import type { Quality } from './quality';
@@ -146,7 +147,7 @@ interface TierSettings {
  */
 const TIERS: Record<Quality, TierSettings> = {
   low: {
-    file: 'low.glb',
+    file: 'low.glb.gz',
     backdrop: 'backdrop-2k.webp',
     mirror: 0,
     mirrorSamples: 0,
@@ -158,7 +159,7 @@ const TIERS: Record<Quality, TierSettings> = {
     samples: 0,
   },
   medium: {
-    file: 'medium.glb',
+    file: 'medium.glb.gz',
     backdrop: 'backdrop-2k.webp',
     mirror: 0.75,
     mirrorSamples: 0,
@@ -170,7 +171,7 @@ const TIERS: Record<Quality, TierSettings> = {
     samples: 2,
   },
   high: {
-    file: 'high.glb',
+    file: 'high.glb.gz',
     backdrop: 'backdrop-4k.webp',
     mirror: 1.5,
     mirrorSamples: 2,
@@ -633,14 +634,18 @@ export class NoirStreet {
     // download too. The textures load through <img>, which can't be
     // cancelled, but they are small next to the model.
     const file = `${BASE}/${TIERS[tier].file}`;
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    if (PackedTextures.suits(renderer)) {
+      loader.register((parser) => new PackedTextures(parser, renderer));
+    }
     const model = fetch(file, { signal })
       .then(async (response) => {
-        if (!response.ok) {
+        if (!response.ok || response.body === null) {
           throw new Error(`${file} answered ${response.status}.`);
         }
-        return response.arrayBuffer();
+        return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       })
-      .then(async (data) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, `${BASE}/`));
+      .then(async (data) => loader.parseAsync(data, `${BASE}/`));
     const textures = new THREE.TextureLoader();
     const [gltf, equirect, probe, backdrop, sky] = await Promise.all([
       model,

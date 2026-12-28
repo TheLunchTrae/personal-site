@@ -1,10 +1,12 @@
 // Writes the files a site serves for a scene: bun art/pipeline/web.mjs <scene>
-// scene.glb becomes low.glb, medium.glb, and high.glb in public/scenes/<scene>/:
-// the baked atlases go on their materials as WebP, capped at each preset's size,
-// and the geometry is meshopt-compressed. The panoramas become WebP too.
+// scene.glb becomes low.glb.gz, medium.glb.gz, and high.glb.gz in
+// public/scenes/<scene>/: the baked atlases go on their materials as WebP, capped
+// at each preset's size, and the geometry is meshopt-compressed, which leaves
+// plenty for gzip to take out. The panoramas become WebP too.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { argv, stdout } from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRMaterialsSpecular } from '@gltf-transform/extensions';
@@ -107,9 +109,9 @@ for (const { name, size, quality } of PRESETS) {
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
     prune(),
   );
-  const data = await io.writeBinary(doc);
-  await writeFile(`${to}/${name}.glb`, data);
-  report(`${name}.glb`, data.byteLength);
+  const data = gzipSync(await io.writeBinary(doc), { level: 9 });
+  await writeFile(`${to}/${name}.glb.gz`, data);
+  report(`${name}.glb.gz`, data.byteLength);
 }
 
 const panoramas = Object.keys(config.environments).map((name) => [name, name, 1024, 80]);
