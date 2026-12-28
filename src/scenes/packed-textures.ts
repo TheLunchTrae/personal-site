@@ -264,6 +264,8 @@ export class PackedTextures implements GLTFLoaderPlugin {
     packed.wrapT = THREE.RepeatWrapping;
     packed.magFilter = THREE.LinearFilter;
     packed.minFilter = THREE.LinearMipmapLinearFilter;
+    // The GPU takes this with the upload, so it can't wait for the material that wants it.
+    packed.anisotropy = 8;
     packed.needsUpdate = true;
     renderer.initTexture(packed);
     // The GPU has its own copy now.
