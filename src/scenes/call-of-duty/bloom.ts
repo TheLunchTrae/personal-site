@@ -7,8 +7,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 /**
  * Picks out what glows. It fades out toward the screen's edges: a lamp's glow
  * reaches far across the picture, and would otherwise vanish all at once when
- * the camera turns away from the lamp. It also drops any pixel that holds no
- * valid number, which the blur would spread over the whole picture.
+ * the camera turns away from the lamp. It also drops any pixel that is infinite
+ * or not a number, which the blur would spread over the whole picture. It tells
+ * by the bits, because a shader compiler may assume that no such value exists.
  */
 const BRIGHT_FRAGMENT = /* glsl */ `
   uniform sampler2D tDiffuse;
@@ -19,7 +20,8 @@ const BRIGHT_FRAGMENT = /* glsl */ `
     vec4 texel = texture2D(tDiffuse, vUv);
     float bright = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, luminance(texel.rgb));
     vec2 inside = smoothstep(vec2(0.0), vec2(0.09), min(vUv, 1.0 - vUv));
-    gl_FragColor = bright > 0.0 ? texel * bright * inside.x * inside.y : vec4(0.0);
+    bool broken = any(equal(floatBitsToUint(texel.rgb) & 0x7f800000u, uvec3(0x7f800000u)));
+    gl_FragColor = broken ? vec4(0.0) : texel * bright * inside.x * inside.y;
   }
 `;
 

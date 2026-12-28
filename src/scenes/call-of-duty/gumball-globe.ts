@@ -126,12 +126,12 @@ const GLASS_FRAGMENT = /* glsl */ `
       // Grime: a haze low on the glass and wiped smears across it, lit by the street.
       vec2 at = vec2(atan(vLocal.z, vLocal.x), vLocal.y);
       float smear = noise(at * vec2(5.0, 9.0)) * noise(at * vec2(31.0, 6.0) + 4.0);
-      float haze = (0.35 + 0.65 * smoothstep(0.1, -0.85, vLocal.y)) * (0.25 + 1.6 * smear) * (1.0 - wet);
+      float haze = (0.35 + 0.65 * (1.0 - smoothstep(-0.85, 0.1, vLocal.y))) * (0.25 + 1.6 * smear) * (1.0 - wet);
       light += vec3(0.62, 0.43, 0.27) * haze * 0.05;
       cover = max(cover, haze * 0.12);
     }
     // Seen along its wall the glass is thick, and green-gray.
-    float wall = smoothstep(0.42, 0.0, edge);
+    float wall = 1.0 - smoothstep(0.0, 0.42, edge);
     cover = max(cover, wall * 0.55);
     light += vec3(0.02, 0.026, 0.02) * wall;
     gl_FragColor = vec4(light / (1.0 + max(max(light.r, light.g), light.b) * 0.6), clamp(cover, 0.0, 1.0));

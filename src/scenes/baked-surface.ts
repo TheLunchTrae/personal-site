@@ -301,7 +301,7 @@ const FRAGMENT_HEAD = /* glsl */ `
       for (int i = 0; i < 10; i++) {
         float turns = PI2 / wide;
         float phase = dot(at, along) * turns + time * sqrt(9.8 * turns) * 0.5 + float(i) * 2.1;
-        float shown = smoothstep(0.6, 0.2, pixel / wide);
+        float shown = 1.0 - smoothstep(0.2, 0.6, pixel / wide);
         tilt += along * cos(phase) * shown * gust;
         unseen += 1.0 - shown;
         at += along * sin(phase) * wide * 0.07;
@@ -565,7 +565,8 @@ const FRAGMENT_BODY = /* glsl */ `
     // down and dark overhead, as the sky is. Mixed in sRGB, as panorama.py
     // mixes, so dark shapes stay dark through the haze.
     float amount = haze(distance);
-    vec3 near = sRGBTransferOETF(vec4(outgoingLight, 1.0)).rgb;
+    // The fit for the shine can take a little away from a rough, black surface.
+    vec3 near = sRGBTransferOETF(vec4(max(outgoingLight, 0.0), 1.0)).rgb;
     vec3 far = sRGBTransferOETF(vec4(texture2D(skyMap, equirectangular(dir)).rgb, 1.0)).rgb;
     outgoingLight = sRGBTransferEOTF(vec4(mix(near, far, amount), 1.0)).rgb;
   }

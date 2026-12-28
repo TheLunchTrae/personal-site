@@ -326,7 +326,7 @@ const MIST_FRAGMENT = /* glsl */ `
     // A sheet of mist seen along its edge would be a line across the view.
     float open = smoothstep(0.0, 0.12, abs(normalize(vWorld - cameraPosition).y));
     // It thins out before the walls, which would cut it off in a line.
-    float clear = smoothstep(11.0, 7.0, abs(vWorld.x)) * smoothstep(9.0, 4.0, vWorld.z);
+    float clear = (1.0 - smoothstep(7.0, 11.0, abs(vWorld.x))) * (1.0 - smoothstep(4.0, 9.0, vWorld.z));
     gl_FragColor = vec4(color * smoothstep(0.35, 0.9, n) * near * open * clear * opacity, 1.0);
     #include <colorspace_fragment>
   }
