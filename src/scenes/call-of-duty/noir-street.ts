@@ -616,9 +616,9 @@ export class NoirStreet {
   }
 
   /**
-   * Loads the street for a tier. Aborting the signal cancels the model's
-   * download; the load then rejects, or resolves null when the files were
-   * already in. Rejects when a file fails to load.
+   * Loads the street for a tier. Rejects when a file fails to load, or when
+   * the signal aborts, which also cancels the model's download. A load that
+   * rejects frees the images it had.
    */
   static async load(
     scene: THREE.Scene,
@@ -626,7 +626,7 @@ export class NoirStreet {
     tier: Quality,
     effects: boolean,
     signal: AbortSignal,
-  ): Promise<NoirStreet | null> {
+  ): Promise<NoirStreet> {
     signal.throwIfAborted();
     // The model is fetched here rather than through GLTFLoader.load, whose
     // FileLoader shares one request per URL across every loader: aborting a
@@ -635,8 +635,11 @@ export class NoirStreet {
     // cancelled, but they are small next to the model.
     const file = `${BASE}/${TIERS[tier].file}`;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const made: { dispose(): void }[] = [];
     if (PackedTextures.suits(renderer)) {
-      loader.register((parser) => new PackedTextures(parser, renderer));
+      const packed = new PackedTextures(renderer);
+      made.push(packed);
+      loader.register((parser) => packed.reader(parser));
     }
     const model = fetch(file, { signal })
       .then(async (response) => {
@@ -646,40 +649,37 @@ export class NoirStreet {
         return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
       })
       .then(async (data) => loader.parseAsync(data, `${BASE}/`));
-    const textures = new THREE.TextureLoader();
-    const [gltf, equirect, probe, backdrop, sky] = await Promise.all([
-      model,
-      textures.loadAsync(`${BASE}/environment.webp`),
-      textures.loadAsync(`${BASE}/probe.webp`),
-      textures.loadAsync(`${BASE}/${TIERS[tier].backdrop}`),
-      textures.loadAsync(`${BASE}/sky.webp`),
-    ]);
-    if (signal.aborted) {
-      for (const texture of [equirect, probe, backdrop, sky]) {
-        texture.dispose();
-      }
-      return null;
-    }
-    for (const texture of [equirect, probe, backdrop, sky]) {
-      texture.colorSpace = THREE.SRGBColorSpace;
-    }
-    probe.wrapS = THREE.RepeatWrapping;
-    equirect.mapping = THREE.EquirectangularReflectionMapping;
-    // The dome and the fog look these up by direction, so they wrap in
-    // longitude and skip mipmaps, which would show a seam where u wraps.
-    // Neither is drawn smaller than its size, so mipmaps would buy nothing.
-    for (const texture of [backdrop, sky]) {
-      texture.wrapS = THREE.RepeatWrapping;
-      texture.generateMipmaps = false;
-      texture.minFilter = THREE.LinearFilter;
-    }
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const environment = pmrem.fromEquirectangular(equirect);
-    pmrem.dispose();
-    // The corner's surfaces and the globe also look things up in it directly.
-    equirect.wrapS = THREE.RepeatWrapping;
-    equirect.needsUpdate = true;
     try {
+      const textures = new THREE.TextureLoader();
+      const [gltf, equirect, probe, backdrop, sky] = await Promise.all([
+        model,
+        textures.loadAsync(`${BASE}/environment.webp`),
+        textures.loadAsync(`${BASE}/probe.webp`),
+        textures.loadAsync(`${BASE}/${TIERS[tier].backdrop}`),
+        textures.loadAsync(`${BASE}/sky.webp`),
+      ]);
+      made.push(equirect, probe, backdrop, sky);
+      signal.throwIfAborted();
+      for (const texture of [equirect, probe, backdrop, sky]) {
+        texture.colorSpace = THREE.SRGBColorSpace;
+      }
+      probe.wrapS = THREE.RepeatWrapping;
+      equirect.mapping = THREE.EquirectangularReflectionMapping;
+      // The dome and the fog look these up by direction, so they wrap in
+      // longitude and skip mipmaps, which would show a seam where u wraps.
+      // Neither is drawn smaller than its size, so mipmaps would buy nothing.
+      for (const texture of [backdrop, sky]) {
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.generateMipmaps = false;
+        texture.minFilter = THREE.LinearFilter;
+      }
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const environment = pmrem.fromEquirectangular(equirect);
+      pmrem.dispose();
+      made.push(environment);
+      // The corner's surfaces and the globe also look things up in it directly.
+      equirect.wrapS = THREE.RepeatWrapping;
+      equirect.needsUpdate = true;
       return new NoirStreet(
         scene,
         renderer,
@@ -690,9 +690,8 @@ export class NoirStreet {
       );
     } catch (error) {
       scene.environment = null;
-      environment.dispose();
-      for (const texture of [equirect, probe, backdrop, sky]) {
-        texture.dispose();
+      for (const item of made) {
+        item.dispose();
       }
       throw error;
     }

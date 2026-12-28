@@ -68,6 +68,11 @@ interface MachineCallbacks extends MenuCallbacks {
   onMachine: (plateId: string | null) => void;
   /** The street failed to load, so the menu can't run here. */
   onFail: () => void;
+  /**
+   * The browser dropped the scene's graphics, as phones do to a page in the
+   * background, and can draw again. This scene can't, so mount a new one.
+   */
+  onLost: () => void;
 }
 
 function ease(t: number): number {
@@ -140,6 +145,16 @@ export class GumballScene extends MenuScene {
     this.tintGumballs();
     this.canvas.addEventListener('pointermove', (event) => this.handleHover(event), { signal: this.signal });
     this.canvas.addEventListener('click', (event) => this.handleClick(event), { signal: this.signal });
+    this.canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        // A loss during the load fails the load instead, since the next try may end the same way.
+        if (this.street !== null) {
+          this.callbacksWithMachine.onLost();
+        }
+      },
+      { signal: this.signal },
+    );
     this.start();
     this.loadStreet();
   }
@@ -266,12 +281,9 @@ export class GumballScene extends MenuScene {
       .then(
         async ({ NoirStreet }) => {
           const street = await NoirStreet.load(this.scene, this.renderer, this.quality, this.effects, this.signal);
-          if (street === null) {
-            return;
-          }
-          if (this.gone) {
+          if (this.gone || this.lost) {
             street.dispose();
-            return;
+            throw new Error('The scene went away while the street loaded.');
           }
           this.street = street;
           // The switch may have changed while the files were loading.

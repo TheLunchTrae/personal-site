@@ -3,12 +3,14 @@ import type { GLTFLoaderPlugin, GLTFParser } from 'three/addons/loaders/GLTFLoad
 
 // Packs a model's images into ASTC, which a phone's GPU reads as it is, at a
 // quarter of the memory. The files stay WebP, which downloads smaller than any
-// format a GPU reads. Images are unpacked and packed one at a time, so loading
-// needs little more memory than the scene does.
+// format a GPU reads. Images are unpacked and packed one at a time, so only one
+// at its full size is ever in memory.
 
 const EXTENSION = 'WEBGL_compressed_texture_astc';
 /** How many texels wide and tall a block is. Each block takes 16 bytes. */
 const BLOCK = 4;
+/** The first byte of every block that the shader writes. */
+const BLOCK_START = 0x53;
 
 const VERTEX = /* glsl */ `
   in vec3 position;
@@ -124,7 +126,7 @@ const FRAGMENT = /* glsl */ `
     // pair of colors, 4 for plain RGB, then the colors. The places run down
     // from the highest bit, each with its bits reversed.
     uvec4 bits = uvec4(
-      0x10053u | first.r << 17 | second.r << 25,
+      0x10000u | ${BLOCK_START}u | first.r << 17 | second.r << 25,
       second.r >> 7 | first.g << 1 | second.g << 9 | first.b << 17 | second.b << 25,
       second.b >> 7,
       0u
@@ -151,15 +153,17 @@ interface TextureIndex {
   }[];
 }
 
+/** The loader keeps one plugin for each name, so this takes the place of its own WebP reader. */
+const NAME = 'EXT_texture_webp';
+
 /**
  * Packs a model's WebP images as GLTFLoader reads them, where the GPU can take
  * them. An image that fails to load rejects the whole model, where the loader
- * on its own would leave a surface blank.
+ * on its own would leave a surface blank. It reads base and specular colors as
+ * colors and every other image as plain numbers, which is all a baked model
+ * has, and repeats every image.
  */
-export class PackedTextures implements GLTFLoaderPlugin {
-  /** The loader keeps one plugin for each name, so this takes the place of its own WebP reader. */
-  readonly name = 'EXT_texture_webp';
-  private readonly parser: GLTFParser;
+export class PackedTextures {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly material = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -174,9 +178,10 @@ export class PackedTextures implements GLTFLoaderPlugin {
   private readonly camera = new THREE.Camera();
   /** The image in progress, which the next one waits for. */
   private last: Promise<unknown> = Promise.resolve();
+  private readonly made: THREE.Texture[] = [];
+  private stopped = false;
 
-  constructor(parser: GLTFParser, renderer: THREE.WebGLRenderer) {
-    this.parser = parser;
+  constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
     this.sheet.frustumCulled = false;
   }
@@ -185,10 +190,31 @@ export class PackedTextures implements GLTFLoaderPlugin {
     return renderer.extensions.has(EXTENSION);
   }
 
-  loadTexture(index: number): Promise<THREE.Texture> | null {
+  /** The plugin for one model's loader. */
+  reader(parser: GLTFParser): GLTFLoaderPlugin {
+    return {
+      name: NAME,
+      loadTexture: (index) => this.load(parser, index),
+      afterRoot: () => {
+        this.freeTools();
+        return null;
+      },
+    };
+  }
+
+  /** Stops the packing and frees the images packed so far, for a model that won't be shown. */
+  dispose(): void {
+    this.stopped = true;
+    this.freeTools();
+    for (const texture of this.made) {
+      texture.dispose();
+    }
+  }
+
+  private load(parser: GLTFParser, index: number): Promise<THREE.Texture> | null {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- three.js types a file's JSON as any, and the loader has checked it by now
-    const json: TextureIndex = this.parser.json;
-    const image = json.images?.[json.textures?.[index]?.extensions?.[this.name]?.source ?? -1];
+    const json: TextureIndex = parser.json;
+    const image = json.images?.[json.textures?.[index]?.extensions?.[NAME]?.source ?? -1];
     if (image === undefined) {
       return null;
     }
@@ -198,26 +224,38 @@ export class PackedTextures implements GLTFLoaderPlugin {
         extensions?.['KHR_materials_specular']?.specularColorTexture?.index === index,
     );
     const loaded = this.last.then(async () => {
-      const bytes = await this.parser.loadBufferView(image.bufferView);
+      const bytes = await parser.loadBufferView(image.bufferView);
+      this.checkStopped();
       const bitmap = await createImageBitmap(new Blob([bytes], { type: image.mimeType }), {
         colorSpaceConversion: 'none',
         premultiplyAlpha: 'none',
       });
-      const texture = this.pack(bitmap, colored === true ? THREE.SRGBColorSpace : THREE.NoColorSpace);
-      texture.name = image.name ?? '';
-      return texture;
+      try {
+        this.checkStopped();
+        const texture = this.pack(bitmap, colored === true ? THREE.SRGBColorSpace : THREE.NoColorSpace);
+        texture.name = image.name ?? '';
+        this.made.push(texture);
+        return texture;
+      } finally {
+        bitmap.close();
+      }
     });
     this.last = loaded;
     return loaded;
   }
 
-  afterRoot(): null {
-    this.sheet.geometry.dispose();
-    this.material.dispose();
-    return null;
+  private checkStopped(): void {
+    if (this.stopped) {
+      throw new Error('The packing was stopped.');
+    }
   }
 
-  /** Packs an image and every smaller copy of it, and closes it. */
+  private freeTools(): void {
+    this.sheet.geometry.dispose();
+    this.material.dispose();
+  }
+
+  /** Packs an image and every smaller copy of it. */
   private pack(bitmap: ImageBitmap, colorSpace: THREE.ColorSpace): THREE.CompressedTexture {
     const { renderer, material } = this;
     const { width, height } = bitmap;
@@ -257,7 +295,10 @@ export class PackedTextures implements GLTFLoaderPlugin {
     renderer.setRenderTarget(null);
     target.dispose();
     image.dispose();
-    bitmap.close();
+    // A dropped context, or a browser that guards what pages read, leaves this empty.
+    if (levels[0]?.data[0] !== BLOCK_START) {
+      throw new Error('The GPU gave no packed image back.');
+    }
     const packed = new THREE.CompressedTexture(levels, width, height, THREE.RGBA_ASTC_4x4_Format);
     packed.colorSpace = colorSpace;
     packed.wrapS = THREE.RepeatWrapping;

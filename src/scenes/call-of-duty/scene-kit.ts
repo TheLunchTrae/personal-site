@@ -126,6 +126,8 @@ export abstract class MenuScene {
   private enterTimer = 0;
   private running = false;
   private disposed = false;
+  /** True once the browser took the graphics back. The scene can't draw again. */
+  protected lost = false;
 
   /** Throws when WebGL is unavailable; the caller keeps its link fallback. */
   constructor(container: HTMLElement, callbacks: MenuCallbacks, reducedMotion: boolean) {
@@ -147,6 +149,14 @@ export abstract class MenuScene {
       display: `${display === '' ? 'Impact' : display}, Impact, 'Arial Black', sans-serif`,
       type: `${type === '' ? 'ui-monospace' : type}, ui-monospace, monospace`,
     };
+    canvas.addEventListener(
+      'webglcontextlost',
+      () => {
+        this.lost = true;
+        this.setRunning(false);
+      },
+      { signal: this.signal },
+    );
     this.visibility = new IntersectionObserver(([entry]) => this.setRunning(entry?.isIntersecting ?? false));
   }
 
@@ -278,7 +288,7 @@ export abstract class MenuScene {
   }
 
   private setRunning(running: boolean): void {
-    if (running === this.running || (running && this.disposed)) {
+    if (running === this.running || (running && (this.disposed || this.lost))) {
       return;
     }
     this.running = running;

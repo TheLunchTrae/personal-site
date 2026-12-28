@@ -42,6 +42,7 @@ export const mount: MountStage = async (container, { preset, time }) =>
         onEnter: ignore,
         onMachine: ignore,
         onFail: () => reject(new Error('The street failed to load.')),
+        onLost: ignore,
       },
       { reducedMotion: false, selected: null, effects: true, quality: preset },
     );
